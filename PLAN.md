@@ -113,7 +113,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 
 - [x] **1. Scaffold:** Spring Boot project, `.gitignore` (no build output), `/health`, `test` runs green. Also: Maven wrapper, CI (GitHub Actions on PR + push to `main`), Spotless format check, `-Xlint:all -Werror`.
 - [x] **2. Request model:** records and enums from 1.1, Jackson config, `POST /api/v1/validate` stub. Tests: deserializes both sample payloads, missing sections become null.
-- [ ] **3. Engine core:** `EditRule`, result model, `RuleEngine`, overall-status logic. Tests with fake rules: all-pass, error, warning-only, skipped, no short-circuit, stable ordering.
+- [x] **3. Engine core:** `EditRule`, result model, `RuleEngine`, overall-status logic. Tests with fake rules: all-pass, error, warning-only, skipped, no short-circuit, stable ordering.
 - [ ] **4. Field-level rules:** 002, 004, 006. Tests: valid, invalid, null, dashes in SSN, lowercase state, zero income.
 - [ ] **5. Computed rules:** 001 and 009 (injected `Clock`), and 005. Tests: exactly 14 today, day before the 14th birthday, leap-day DOB, future DOB, exactly 120 vs 121, equal counts.
 - [ ] **6. Conditional rules:** 003, 007 and 008 with `appliesTo` guards. Tests: skipped when the guard is false, failed vs passed when it applies, 008 skipped when 007 already reports a missing spouse SSN.
@@ -143,7 +143,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 | Edge-case tests | table-driven `@ParameterizedTest` for each rule, a shared `ApplicationFixtures.valid()` builder with `with...` mutators | A rule contract test over every injected `EditRule`: unique id, non-blank description, never throws on a completely empty `ApplicationData`. New rules get this coverage automatically. | Add rows for leap-day DOB, whitespace, unicode digits, huge counts; property-based tests (jqwik) generating random null combinations |
 | `Summary` counts | not built | `Summary.from(List<RuleResult>)` can be added without touching the engine. `results` stays the single source of truth. | Add the record, populate it in the service |
 
-Contract test and fixtures builder are MVP items (commit 3 and 4), not stretch: they are cheap and they protect every later rule.
+Contract test and fixtures builder are MVP items (commit 3; the fixtures builder moved up from commit 4 so the rule slices can share it), not stretch: they are cheap and they protect every later rule.
 
 ## 5. DECISIONS.md topics
 
