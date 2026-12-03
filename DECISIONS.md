@@ -25,17 +25,32 @@ Each decision gives the choice, the reason, and what would change our minds. Top
 - **Choice:** `./mvnw verify` runs compilation with `-Xlint:all -Werror`, the tests, and a Spotless check (google-java-format, unused imports, sorted POM). CI runs it on every pull request and on every push to `main`.
 - **Fix locally:** `./mvnw spotless:apply`.
 
+### Request model: nullable records, semantic problems pass through
+
+- **Choice:** Java records with nullable wrapper types (`Integer`, `BigDecimal`, `String`, enums) throughout. A missing section or field deserializes to `null`; nothing is `@NotNull` or bean-validated.
+- **Why:** Requirement 3 is to report which rules passed and failed and how to fix them. If deserialization rejected missing data, the applicant would get one generic 400 instead of a per-rule report. So "SSN is `invalid`", "parent income missing" and "state `XX`" all reach the engine and come back as rule failures with HTTP 200.
+- **Money** is `BigDecimal`, never `double`, so `1234.56` stays exact.
+- **SSN** is a `String`, so `"invalid"` or `"123-45-6789"` reaches FAFSA-002 instead of failing to parse.
+
+### `dateOfBirth` as `LocalDate`
+
+- **Choice:** `LocalDate` (ISO `yyyy-MM-dd`). A date that won't parse, such as `"2003-13-45"` or `"May 15"`, is rejected as a malformed request (400), not reported as a FAFSA-001 failure.
+- **Why:** It keeps date parsing in one place, and the age rules work on a real date type. The alternative, a `String` parsed inside the rule, would make every date-based rule re-parse and agree on what to do with garbage. The trade-off is that a bad date costs the applicant the full per-rule report for that request. We accept that because the client controls the date format, unlike content errors.
+
+### Enums accepted case-insensitively
+
+- `"dependent"`, `"DEPENDENT"` and `"Dependent"` are all accepted (`spring.jackson.mapper.accept-case-insensitive-enums`), since the assignment's samples use lowercase. An unrecognized value such as `"divorced"` is a malformed request (400).
+
 ## Pending
 
 - Rules in code vs config: lean is coded rules plus YAML enable/severity overrides (commit 10)
 - No short-circuit: every rule runs and is reported (commit 3)
 - Rule independence and ordering: results come back in stable id order (commit 3)
 - Conflict handling via explicit `appliesTo` guards (commit 6)
-- Envelope (400) vs edit (200) split (commits 2 and 7)
+- Envelope (400) vs edit (200) split: what exactly is a 400 (wrong JSON types, unknown fields, bad date, unknown enum) and the error body (commit 7)
 - Severity model and overall status (commit 3): the 7 required rules are ERROR; FAFSA-008 (spouse SSN format) and FAFSA-009 (age > 120) are WARNING, so `VALID_WITH_WARNINGS` can happen with real data
 - Rule statuses PASSED / FAILED / SKIPPED (commit 3)
 - SSN strictness: lean is to reject dashes (commit 4)
-- `dateOfBirth` as `LocalDate` (commit 2)
 - Rule overlap: guards make sure each problem is reported once (008 is skipped when 007 already fails on a missing spouse SSN; 009 is skipped when 001 already fails on a missing or future DOB) (commits 5 and 6)
 - Assumptions: territories excluded, negative counts out of scope (commits 4 and 5)
 - Scaling story: stateless rules, horizontal scale, batch (commit 9)
