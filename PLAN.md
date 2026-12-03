@@ -103,8 +103,9 @@ com.example.fafsa
   api/       ValidationController, ApiExceptionHandler, request-id filter
   model/     ApplicationData + nested records, enums
   engine/    EditRule, RuleEngine, results, Severity, statuses
-  rules/     one @Component per rule
-  config/    ClockConfig, RuleProperties (enable/severity overrides)
+  service/   ValidationService (wraps the engine; logging and metrics)
+  rules/     one @Component per rule, SsnFormat helper
+  config/    ClockConfig, JacksonConfig, RuleProperties + ConfigRuleSettings (enable/severity overrides)
 ```
 
 ## 2. Commits
@@ -121,15 +122,15 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 - [x] **8. Integration tests:** both sample payloads end to end (valid gives `VALID`, invalid gives 7 failures and `INVALID`), a warning-only application (`VALID_WITH_WARNINGS`), plus edge cases.
 - [x] **9. (STRETCH) Batch endpoint:** `POST /api/v1/validate/batch` with a size limit. Tests: mixed results, index mapping, oversize rejected. Throughput note: rules are stateless, so it scales horizontally.
 - [x] **10. (STRETCH) Production touches:** structured logging, `ruleSetVersion` in every response, `application.yml` enable/severity overrides. Tests: disabled rule is absent, overridden severity changes overall status.
-- [ ] **11. Docs:** README (build/run/test, curl examples), DECISIONS.md, honest time spent.
+- [x] **11. Docs:** README (build/run/test, curl examples), DECISIONS.md, honest time spent.
 
 ## 3. Open decisions
 
 - [x] Maven or Gradle: **Maven** (wrapper checked in). See DECISIONS.md.
-- [ ] SSN strictness: exactly 9 digits (reject dashes) vs normalize first. Current lean: reject, and document.
+- [x] SSN strictness: **reject** dashes and spaces (exactly 9 ASCII digits). See DECISIONS.md.
 - [x] `dateOfBirth` as **`LocalDate`**: a badly formatted date is a 400, not a rule failure. See DECISIONS.md.
 - [x] Spouse SSN format: **separate FAFSA-008 (WARNING)**, in the MVP. Age > 120 added as FAFSA-009 (WARNING).
-- [ ] Rules as code with YAML overrides (current lean) vs full config-defined rules
+- [x] Rules as **code with YAML overrides** (enable, severity, version). See DECISIONS.md.
 
 ## 4. Extension seams (MVP shape vs. next two hours)
 

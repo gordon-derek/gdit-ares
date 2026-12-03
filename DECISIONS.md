@@ -1,57 +1,162 @@
 # Decisions
 
-Each decision gives the choice, the reason, and what would change our minds. Topics still marked *Pending* are filled in by the commit that settles them (see PLAN.md section 2).
+Design decisions, trade-offs and assumptions. The first section answers the assignment's "intentionally open questions" directly; the rest covers the API contract, assumptions about the rules, and platform choices. PLAN.md has the build order and the extension points.
 
-## Settled
+## The open questions
+
+### Rule representation: rules in code, switches in configuration
+
+- **Choice:** Each rule is a small Java class implementing `EditRule` (`id`, `description`, `severity`, an `appliesTo` guard, and `evaluate` returning an optional `Violation`). Rules are Spring components; the engine receives them all by injection. Configuration (`fafsa.rules.*` in `application.yml`) can switch any rule off, change its severity, and relabel the rule set, without a code change.
+- **Why:**
+  - **The logic is the risky part, so it gets types and tests.** Rules like "age in full years on today's date", "parent income only for dependents" or "which spouse fields are missing" are easy to express and unit-test in Java, and hard to express correctly in a config DSL. Each rule has its own table-driven test.
+  - **The changes that happen mid-year are mostly switches.** "Turn this edit off while policy decides", "downgrade it to a warning" and "relabel the rule set" are exactly what `fafsa.rules.overrides` covers, with no deploy of new code.
+  - **A DSL or database costs more than it saves at 9 rules.** It needs its own validation, versioning, tooling and tests before it is safer than code. If the rule count grew to hundreds and policy staff needed to author simple field checks, the next step is a `ConfigDrivenRule` (field, operator, value) that implements `EditRule` next to the coded rules. The engine would not change.
+- **Trade-off:** A new rule or a changed condition is a code change and a deploy. In return it is reviewed, tested and versioned like any other code.
+
+### Rule priority and ordering: none needed, results in id order
+
+- Rules are independent: no rule reads another rule's result, and each only reads the application. So execution order cannot change any outcome.
+- The engine still runs and reports rules in id order (`FAFSA-001` … `FAFSA-009`), so responses are stable and diffable, and a test pins this.
+- The engine rejects duplicate rule ids at startup.
+
+### Error handling: collect everything, never stop at the first failure
+
+- **Rule failures:** Every enabled rule runs on every application. An applicant fixing a form wants the whole list in one round trip, and a test proves a failing rule does not stop later ones.
+- **Missing data inside rules:** Rules must handle any missing (null) section or field without throwing. A contract test runs every registered rule against several sparse applications, so a new rule gets this check without anyone writing a test for it.
+- **A rule throwing anyway:** That is a bug, not a validation result. It surfaces as a 500 with the request id instead of being disguised as a FAILED rule.
+- **Envelope vs. content:** See [API contract](#api-contract-what-is-a-400-and-what-is-a-200) below. Only unreadable requests are errors; everything about the content is a rule result in a 200.
+
+### Rule conflicts: guards make overlaps explicit
+
+- The 7 required rules can't contradict each other: none requires something another forbids. The real risk is **overlap**, where two rules report the same underlying problem twice.
+- Overlaps are resolved with explicit `appliesTo` guards, never with ordering tricks:
+  - **FAFSA-008 vs FAFSA-007:** FAFSA-008 (spouse SSN format) only applies when a spouse SSN is present. A missing spouse SSN is FAFSA-007's ERROR, reported once.
+  - **FAFSA-009 vs FAFSA-001:** FAFSA-009 (age over 120) only applies when the date of birth is present and not in the future. Missing or future dates are FAFSA-001's.
+  - **FAFSA-004 vs FAFSA-003:** FAFSA-004 (no negative income) passes missing amounts. Presence is FAFSA-003's job.
+- A rule whose guard is false is reported as **SKIPPED**, not PASSED. "We didn't check this" and "we checked and it's fine" are different answers.
+- If two rules ever did contradict, that would be a policy bug. The fix is to change one rule's condition, not to have the engine pick a winner.
+
+### Performance: stateless, linear, horizontally scalable
+
+- **Per application:** Validating one application is a handful of field checks: linear in the number of rules, with no I/O, no shared state and no locks. One `RuleEngine` instance serves all requests concurrently.
+- **Scaling out:** Instances share nothing, so throughput scales by adding instances behind a load balancer.
+- **Batch:** `/api/v1/validate/batch` takes up to `fafsa.batch.max-size` applications (default 1000) per call, which saves per-request HTTP overhead for bulk loads. Items are currently validated one after another on the request thread. At this rule cost that is unlikely to be the bottleneck, but **we have not benchmarked it**.
+- **Next steps, in order:**
+  - Measure, using the `fafsa.validation.duration` timer already emitted.
+  - Run batch items on a bounded executor.
+  - For files larger than one request, stream NDJSON in and out, or move to a queue consumer that uses the same `RuleEngine`.
+
+### Extensibility: adding a rule is one class and one test
+
+1. Create a `@Component` class in `rules/` implementing `EditRule`, with the next free id (`FAFSA-010`).
+2. Put any condition in `appliesTo`, and return a `Violation(field, message, howToFix)` from `evaluate`.
+3. Add a table-driven unit test next to the others.
+
+Nothing else changes. The engine, controller, response format and metrics pick the rule up automatically, and the contract test checks it against sparse data.
+
+### Severity levels: ERROR blocks, WARNING asks for review
+
+- **ERROR:** The application can't be processed as submitted. All 7 required rules are ERROR.
+- **WARNING:** Probably a data-entry mistake a person should look at, but processing can continue:
+  - **FAFSA-008:** The spouse SSN format. The spec only requires spouse info to be present.
+  - **FAFSA-009:** An age over 120, taken from the assignment's own "between 14 and 120" example. The spec only requires "at least 14".
+- **Overall status:**
+  - `INVALID` if any ERROR rule failed.
+  - `VALID_WITH_WARNINGS` if only WARNING rules failed.
+  - `VALID` otherwise.
+  - Configuration can override a rule's severity, and the overall status uses the overridden value.
+- **Why two levels and not more:** Each level has to change what the caller does. Two levels map to "fix and resubmit" and "process but review". An INFO level would never change the outcome, so it was left out.
+
+## API contract: what is a 400 and what is a 200
+
+- **200, with per-rule results:** Anything about the content. A wrong SSN, a negative income, state `XX`, missing sections, an empty `{}`. Rule failures are this endpoint's normal output, not an error.
+- **400 `MALFORMED_REQUEST`:** The request itself can't be read as an application, so there is nothing to apply rules to:
+  - JSON that won't parse, or no body.
+  - The wrong JSON type for a field. `"ssn": 123456789`, `"numberInHousehold": "4"` and `"numberInCollege": 2.5` are all rejected. Jackson's silent type coercion is turned off, because quietly turning a number into an SSN string would validate different data than the client sent.
+  - A date that isn't `YYYY-MM-DD`.
+  - An enum value that isn't recognized (the error lists the accepted values).
+
+  `details` names the JSON path, for example `studentInfo.dateOfBirth: '2003-13-45' is not a valid date (expected YYYY-MM-DD)`.
+- **Other errors:** 415 for a non-JSON content type, 405 for the wrong method, 404 for an unknown path, 500 for bugs. Every error uses the same `ApiError {requestId, code, message, details}` shape.
+- **Request ids:** A caller's `X-Request-Id` is reused if it is short and log-safe; otherwise a UUID is generated. The id is returned in the response header and body, including error bodies, and appears in every log line for the request. Batch items get `<requestId>-<index>`.
+- **Unknown JSON fields are ignored.** This keeps clients working when they send fields from a newer form version. The cost is that a misspelled field reads as missing, but a missing required field still fails its rule visibly.
+
+## Known gaps
+
+Found while testing the running service and left out on purpose; each is small to add.
+
+- **Request size:** There is no limit on request body size. Quoted values in messages are capped at 32 characters, so a huge field can't make a huge response, but the body is still fully read. In a deployment the gateway or ingress would cap request size. Batches are already capped by count.
+- **400s report one field at a time:** Jackson stops reading at the first malformed field, so a 400 names one field. Rule failures are different: in a 200 response, every rule's problem is reported at once.
+- **Oversized headers:** A request whose headers exceed Tomcat's limit, such as a 10 KB `X-Request-Id`, is rejected by Tomcat before the app runs. It gets Tomcat's plain 400, without a request id.
+- **Unchecked edge cases:** A household of 0 and negative counts aren't flagged (see FAFSA-005 below). Neither are missing dependency or marital statuses.
+
+## Assumptions about the rules
+
+| Rule | Assumption |
+|---|---|
+| FAFSA-001 age | Age is counted in full years on the server's date (injected `Clock`, system time zone): on the 14th birthday the student is 14. A leap-day birthday turns over on March 1 in non-leap years. A future date gets its own message. A missing DOB fails this rule. |
+| FAFSA-002 SSN | Exactly 9 ASCII digits. Dashes and spaces are **rejected, not normalized**, so what passes is already canonical. The message tells the user to drop the dashes. SSN values are never echoed back or logged. |
+| FAFSA-003 parent income | Required only when `dependencyStatus` is `dependent`. 0 counts as reported. |
+| FAFSA-004 income | Zero is allowed; missing amounts pass here. |
+| FAFSA-005 household | Equal counts pass. Skipped if either count is missing, since the spec doesn't require the counts. Negative counts are not checked (not in the spec). |
+| FAFSA-006 state | The 50 states plus DC. Territories (PR, GU, VI, AS, MP) and military codes (AA, AE, AP) are rejected. Matching is case-insensitive (`ca` passes, as enums do), with no trimming. |
+| FAFSA-007 spouse | Required only when married. First name, last name and SSN must all be present, and the message names what's missing. SSN *format* is FAFSA-008's concern. |
+| Missing statuses | If `dependencyStatus` or `maritalStatus` is missing, the conditional rules are skipped and no rule flags it, because the spec doesn't list them as required. A "required fields" rule would be the natural FAFSA-010. |
+
+## Platform choices
 
 ### Java 21 + Spring Boot 4
 
-- **Choice:** Java 21 (LTS), Spring Boot 4.2.
-- **Why Java/Spring:** It matches the team's stack. Records cover the request and result model with no boilerplate. Spring gives us dependency injection over `List<EditRule>`, Jackson, `@ControllerAdvice` and MockMvc out of the box, so the code we write is the rules, not plumbing.
-- **Why 4.x and not 3.5:** Spring Boot 3.5's free support has ended, and a new service shouldn't start on an unsupported line. The scaffold first used 3.5 and was moved up before any model code existed, so the switch only touched the POM (starters were renamed to `webmvc` and `webmvc-test`) and one test import. Boot 4 brings Jackson 3 (`tools.jackson.*`), which is what the request model will use.
+- **Choice:** Java 21 (LTS) and Spring Boot 4.2.
+- **Why Java and Spring:** They match the team's stack. Records cover the request and result model with no boilerplate. Spring gives us dependency injection over `List<EditRule>`, Jackson, `@ControllerAdvice` and MockMvc out of the box.
+- **Why 4.x and not 3.5:** Spring Boot 3.5's free support has ended, so a new service shouldn't start on it. The scaffold began on 3.5 and moved up before any model code existed, so the switch only touched the POM and one test import.
 
-### Maven (with wrapper)
+### Maven, with the wrapper checked in
 
-- **Choice:** Maven over Gradle. `mvnw` / `mvnw.cmd` are checked in, so the only thing needed to build is a JDK 21.
-- **Why:** A declarative POM, no build-script logic to review, and every Java reviewer can read it. The build is one module with no custom tasks, so Gradle's flexibility buys nothing here.
+`mvnw` downloads Maven itself, so the only prerequisite is a JDK 21. The build is a single module with no custom tasks, so Gradle's flexibility would buy nothing.
 
-### `/health` via Spring Boot Actuator
+### Request model: nullable records
 
-- **Choice:** Actuator's health endpoint, remapped from `/actuator/health` to `/health` (`management.endpoints.web.base-path: /`). No other actuator endpoints are exposed, and a test enforces that.
-- **Why:** A standard health contract (with `UP`/`DOWN` and room for readiness and liveness groups later) instead of a hand-rolled controller.
+- Every field is a nullable wrapper type (`Integer`, `BigDecimal`, `String`, enums), so missing data reaches the rules instead of failing deserialization.
+- Money is `BigDecimal`, never `double`.
+- The SSN is a `String`, so a badly formatted one reaches FAFSA-002.
+- `dateOfBirth` is a `LocalDate`, which keeps date parsing in one place. The cost is that an unparseable date is a 400 and that request gets no per-rule report. That's acceptable because the client controls the date format.
 
-### Style and lint enforced in CI
+### Production touches
 
-- **Choice:** `./mvnw verify` runs compilation with `-Xlint:all -Werror`, the tests, and a Spotless check (google-java-format, unused imports, sorted POM). CI runs it on every pull request and on every push to `main`.
-- **Fix locally:** `./mvnw spotless:apply`.
+- **Configuration:**
+  - `fafsa.rules.overrides[<id>].enabled|severity` and `fafsa.rules.version`.
+  - An override naming an unknown rule id stops startup, so a typo can't silently do nothing.
+  - A disabled rule is left out of results entirely, rather than reported as SKIPPED.
+- **Logging:**
+  - One summary line per request: status, failed rule ids and rule-set version, never applicant data. It's written in the service layer, so rules stay free of side effects.
+  - Each rejected (4xx) request gets one line with only its status and code.
+  - The request id is on every log line.
+  - The `prod` profile writes JSON (ECS) logs.
+- **Metrics:** Available at `/metrics/...`:
+  - `fafsa.validations{status}`
+  - `fafsa.rule.results{rule,status}`: a rule whose failure rate jumps after a change shows up here.
+  - `fafsa.validation.duration`
+- **Health:** `/health`. Only `/health` and `/metrics` are exposed.
+- **CI:** Every PR and push to `main` runs `./mvnw verify`: compile with warnings as errors, the tests, and a google-java-format check. A test summary is posted on the PR.
 
-### Request model: nullable records, semantic problems pass through
+### Testing strategy
 
-- **Choice:** Java records with nullable wrapper types (`Integer`, `BigDecimal`, `String`, enums) throughout. A missing section or field deserializes to `null`; nothing is `@NotNull` or bean-validated.
-- **Why:** Requirement 3 is to report which rules passed and failed and how to fix them. If deserialization rejected missing data, the applicant would get one generic 400 instead of a per-rule report. So "SSN is `invalid`", "parent income missing" and "state `XX`" all reach the engine and come back as rule failures with HTTP 200.
-- **Money** is `BigDecimal`, never `double`, so `1234.56` stays exact.
-- **SSN** is a `String`, so `"invalid"` or `"123-45-6789"` reaches FAFSA-002 instead of failing to parse.
+- **Rule tests:** Each rule has a table-driven unit test, with no Spring, built from a shared `ApplicationFixtures.valid()` builder. Each test changes only the field it's about, so the reason a rule fails is visible in the test itself.
+- **Engine tests:** These use fake rules for every status path, ordering, no short-circuiting, duplicate ids, and settings overrides.
+- **Contract test:** Runs over every registered rule.
+- **HTTP tests:** Cover the 200/400/415/405 contract, request ids, batch limits and configuration overrides.
+- **End-to-end tests:** Run both assignment samples with the clock pinned to a fixed date. The invalid sample fails exactly FAFSA-001 to FAFSA-007.
 
-### `dateOfBirth` as `LocalDate`
+## How this was built (AI usage)
 
-- **Choice:** `LocalDate` (ISO `yyyy-MM-dd`). A date that won't parse, such as `"2003-13-45"` or `"May 15"`, is rejected as a malformed request (400), not reported as a FAFSA-001 failure.
-- **Why:** It keeps date parsing in one place, and the age rules work on a real date type. The alternative, a `String` parsed inside the rule, would make every date-based rule re-parse and agree on what to do with garbage. The trade-off is that a bad date costs the applicant the full per-rule report for that request. We accept that because the client controls the date format, unlike content errors.
+- **Who decided what:** Derek wrote the plan (PLAN.md) with an AI assistant, then built it with Claude Code. Derek made the design calls at checkpoints: Boot 4 over 3.5, adding the two WARNING rules so severity carries real weight, keeping CI's summary inline, and one commit per plan step.
+- **Who wrote what:**
+  - The engine, API and integration code were written in the main Claude Code session.
+  - The nine rules were written by three parallel sub-agents from exact specifications (messages, guards, test cases).
+  - A separate QA agent then checked the running service against the assignment's criteria.
+- **Git history:** Each commit is one step of the plan and passes the tests on its own.
 
-### Enums accepted case-insensitively
+## Time spent
 
-- `"dependent"`, `"DEPENDENT"` and `"Dependent"` are all accepted (`spring.jackson.mapper.accept-case-insensitive-enums`), since the assignment's samples use lowercase. An unrecognized value such as `"divorced"` is a malformed request (400).
-
-## Pending
-
-- Rules in code vs config: lean is coded rules plus YAML enable/severity overrides (commit 10)
-- No short-circuit: every rule runs and is reported (commit 3)
-- Rule independence and ordering: results come back in stable id order (commit 3)
-- Conflict handling via explicit `appliesTo` guards (commit 6)
-- Envelope (400) vs edit (200) split: what exactly is a 400 (wrong JSON types, unknown fields, bad date, unknown enum) and the error body (commit 7)
-- Severity model and overall status (commit 3): the 7 required rules are ERROR; FAFSA-008 (spouse SSN format) and FAFSA-009 (age > 120) are WARNING, so `VALID_WITH_WARNINGS` can happen with real data
-- Rule statuses PASSED / FAILED / SKIPPED (commit 3)
-- SSN strictness: lean is to reject dashes (commit 4)
-- Rule overlap: guards make sure each problem is reported once (008 is skipped when 007 already fails on a missing spouse SSN; 009 is skipped when 001 already fails on a missing or future DOB) (commits 5 and 6)
-- Assumptions: territories excluded, negative counts out of scope (commits 4 and 5)
-- Scaling story: stateless rules, horizontal scale, batch (commit 9)
-- Honest time spent (commit 11)
+**TODO (Derek):** fill in honestly, e.g. "~X h total: Y planning, Z implementation and review".
