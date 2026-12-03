@@ -117,7 +117,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 - [x] **4. Field-level rules:** 002, 004, 006. Tests: valid, invalid, null, dashes in SSN, lowercase state, zero income.
 - [x] **5. Computed rules:** 001 and 009 (injected `Clock`), and 005. Tests: exactly 14 today, day before the 14th birthday, leap-day DOB, future DOB, exactly 120 vs 121, equal counts.
 - [x] **6. Conditional rules:** 003, 007 and 008 with `appliesTo` guards. Tests: skipped when the guard is false, failed vs passed when it applies, 008 skipped when 007 already reports a missing spouse SSN.
-- [ ] **7. API wiring and errors:** real controller, `@ControllerAdvice` (400 body with request ID), request-id filter. Tests: bad JSON, wrong type, bad date, unknown enum.
+- [x] **7. API wiring and errors:** real controller, `@ControllerAdvice` (400 body with request ID), request-id filter. Tests: bad JSON, wrong type, bad date, unknown enum.
 - [ ] **8. Integration tests:** both sample payloads end to end (valid gives `VALID`, invalid gives 7 failures and `INVALID`), a warning-only application (`VALID_WITH_WARNINGS`), plus edge cases.
 - [ ] **9. (STRETCH) Batch endpoint:** `POST /api/v1/validate/batch` with a size limit. Tests: mixed results, index mapping, oversize rejected. Throughput note: rules are stateless, so it scales horizontally.
 - [ ] **10. (STRETCH) Production touches:** structured logging, `ruleSetVersion` in every response, `application.yml` enable/severity overrides. Tests: disabled rule is absent, overridden severity changes overall status.
