@@ -42,6 +42,11 @@ public class ApiExceptionHandler {
     return error(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", message, details, req);
   }
 
+  @ExceptionHandler(BadRequestException.class)
+  ResponseEntity<ApiError> badRequest(BadRequestException e, HttpServletRequest req) {
+    return error(HttpStatus.BAD_REQUEST, e.code(), e.getMessage(), e.details(), req);
+  }
+
   @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
   ResponseEntity<ApiError> mediaType(HttpMediaTypeNotSupportedException e, HttpServletRequest req) {
     return error(
