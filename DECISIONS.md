@@ -32,11 +32,11 @@ Each decision gives the choice, the reason, and what would change our minds. Top
 - Rule independence and ordering: results come back in stable id order (commit 3)
 - Conflict handling via explicit `appliesTo` guards (commit 6)
 - Envelope (400) vs edit (200) split (commits 2 and 7)
-- Severity model and overall status (commit 3)
+- Severity model and overall status (commit 3): the 7 required rules are ERROR; FAFSA-008 (spouse SSN format) and FAFSA-009 (age > 120) are WARNING, so `VALID_WITH_WARNINGS` can happen with real data
 - Rule statuses PASSED / FAILED / SKIPPED (commit 3)
 - SSN strictness: lean is to reject dashes (commit 4)
 - `dateOfBirth` as `LocalDate` (commit 2)
-- Spouse SSN: fold into 007 or reserve FAFSA-008 (commit 6)
+- Rule overlap: guards make sure each problem is reported once (008 is skipped when 007 already fails on a missing spouse SSN; 009 is skipped when 001 already fails on a missing or future DOB) (commits 5 and 6)
 - Assumptions: territories excluded, negative counts out of scope (commits 4 and 5)
 - Scaling story: stateless rules, horizontal scale, batch (commit 9)
 - Honest time spent (commit 11)

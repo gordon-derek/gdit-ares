@@ -72,7 +72,7 @@ Overall status:
 
 Results are returned for every rule in stable id order, including `PASSED` and `SKIPPED`.
 
-### 1.4 The 7 rules
+### 1.4 The rules (7 required + 2 warnings)
 
 | Id | Rule | Severity | Applies when | Field | Fails when |
 |---|---|---|---|---|---|
@@ -83,9 +83,16 @@ Results are returned for every rule in stable id order, including `PASSED` and `
 | FAFSA-005 | College <= household | ERROR | both counts present | `household.*` | `numberInCollege` > `numberInHousehold` |
 | FAFSA-006 | State code | ERROR | always | `stateOfResidence` | missing or not in 50 states + DC |
 | FAFSA-007 | Spouse info required | ERROR | married | `spouseInfo` | missing, or name or SSN blank |
+| FAFSA-008 | Spouse SSN format | WARNING | married and spouse SSN present | `spouseInfo.ssn` | not exactly 9 digits |
+| FAFSA-009 | Age plausibility | WARNING | DOB present and not in the future | `studentInfo.dateOfBirth` | age > 120 on `Clock` today |
+
+The 7 required rules are ERROR: each one blocks processing. The two WARNING rules flag likely data-entry mistakes that a person should review but that shouldn't block the application. 009 uses the "Age must be between 14 and 120" example from the assignment's background. 008 extends the spec's SSN format rule to the spouse. With these two rules, `VALID_WITH_WARNINGS` can happen with real data, not just fake rules in tests.
+
+Each rule has exactly one severity, so the upper age bound is its own rule rather than a branch inside 001. The guards keep rules from reporting the same problem twice: a married applicant with no spouse SSN fails 007 and 008 is SKIPPED, and a missing or future DOB fails 001 and 009 is SKIPPED. The sample invalid application still gives exactly 7 failures, since 008 is skipped and 009 passes.
 
 Assumptions to document in DECISIONS.md:
-- Spouse SSN is also checked for 9 digits (a sub-check of 007, or a separate WARNING rule).
+- Spouse SSN format is a separate WARNING rule (008), not part of 007: missing spouse info blocks the application, a mistyped spouse SSN only needs review.
+- An age over 120 is a WARNING (009), not an ERROR: the spec only requires "at least 14".
 - Territories (PR, GU, etc.) are excluded from the state list.
 - Negative counts are out of scope (the spec doesn't list them).
 
@@ -108,10 +115,10 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 - [ ] **2. Request model:** records and enums from 1.1, Jackson config, `POST /api/v1/validate` stub. Tests: deserializes both sample payloads, missing sections become null.
 - [ ] **3. Engine core:** `EditRule`, result model, `RuleEngine`, overall-status logic. Tests with fake rules: all-pass, error, warning-only, skipped, no short-circuit, stable ordering.
 - [ ] **4. Field-level rules:** 002, 004, 006. Tests: valid, invalid, null, dashes in SSN, lowercase state, zero income.
-- [ ] **5. Computed rules:** 001 (injected `Clock`) and 005. Tests: exactly 14 today, day before the 14th birthday, leap-day DOB, future DOB, equal counts.
-- [ ] **6. Conditional rules:** 003 and 007 with `appliesTo` guards. Tests: skipped when the guard is false, failed vs passed when it applies.
+- [ ] **5. Computed rules:** 001 and 009 (injected `Clock`), and 005. Tests: exactly 14 today, day before the 14th birthday, leap-day DOB, future DOB, exactly 120 vs 121, equal counts.
+- [ ] **6. Conditional rules:** 003, 007 and 008 with `appliesTo` guards. Tests: skipped when the guard is false, failed vs passed when it applies, 008 skipped when 007 already reports a missing spouse SSN.
 - [ ] **7. API wiring and errors:** real controller, `@ControllerAdvice` (400 body with request ID), request-id filter. Tests: bad JSON, wrong type, bad date, unknown enum.
-- [ ] **8. Integration tests:** both sample payloads end to end (valid gives `VALID`, invalid gives 7 failures), plus edge cases.
+- [ ] **8. Integration tests:** both sample payloads end to end (valid gives `VALID`, invalid gives 7 failures and `INVALID`), a warning-only application (`VALID_WITH_WARNINGS`), plus edge cases.
 - [ ] **9. (STRETCH) Batch endpoint:** `POST /api/v1/validate/batch` with a size limit. Tests: mixed results, index mapping, oversize rejected. Throughput note: rules are stateless, so it scales horizontally.
 - [ ] **10. (STRETCH) Production touches:** structured logging, `ruleSetVersion` in every response, `application.yml` enable/severity overrides. Tests: disabled rule is absent, overridden severity changes overall status.
 - [ ] **11. Docs:** README (build/run/test, curl examples), DECISIONS.md, honest time spent.
@@ -121,7 +128,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 - [x] Maven or Gradle: **Maven** (wrapper checked in). See DECISIONS.md.
 - [ ] SSN strictness: exactly 9 digits (reject dashes) vs normalize first. Current lean: reject, and document.
 - [ ] `dateOfBirth` as `LocalDate` (bad format gives a 400) vs `String` parsed in the rule (bad format gives a rule failure). Current lean: `LocalDate`.
-- [ ] Spouse SSN format: fold into 007 or add as FAFSA-008 (WARNING)
+- [x] Spouse SSN format: **separate FAFSA-008 (WARNING)**, in the MVP. Age > 120 added as FAFSA-009 (WARNING).
 - [ ] Rules as code with YAML overrides (current lean) vs full config-defined rules
 
 ## 4. Extension seams (MVP shape vs. next two hours)
@@ -130,7 +137,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 |---|---|---|---|
 | Batch endpoint | none | `RuleEngine.validate(app, requestId)` is stateless and takes one application, so batch is `map(engine::validate)`. Response types stay per-application. | `/validate/batch` with size limit and index mapping, parallel execution, per-item results, NDJSON streaming for large files |
 | Rule config / toggles | defaults only | The engine asks a `RuleSettings` (`isEnabled(id)`, `severityFor(rule)`) and uses the effective severity for overall status. MVP implementation returns the rule's own severity and `true`. A constant `ruleSetVersion` is already in every response. | Bind `RuleSettings` to `@ConfigurationProperties` / `application.yml`, derive `ruleSetVersion` from the config hash, add a `ConfigDrivenRule` (field, operator, value) implementing `EditRule` next to the coded rules |
-| Spouse SSN rule (FAFSA-008) | not built | One shared `SsnFormat.isValid()` helper used by FAFSA-002. Rule ids are documented as allocated through 007 with 008 reserved. | One new `@Component` plus its test; `appliesTo` = married, severity WARNING |
+| Adding a rule (FAFSA-010+) | 008 and 009 are built this way in the MVP to prove the path | One shared `SsnFormat.isValid()` helper used by 002 and 008. The contract test covers new rules automatically. Rule ids are allocated through 009. | One new `@Component` plus its test, with no engine or controller changes |
 | Request id filter | `RequestIds.resolve(header)` helper (use `X-Request-Id` or generate a UUID), called from the controller and the exception handler | All code gets the id through that one helper, never by generating its own | A servlet filter calls the same helper, stores the id in MDC, and logging picks it up with no signature changes |
 | Structured logging and metrics | one SLF4J line per request (request id, overall status, failed rule ids), in the service layer, never in rules | Rules stay free of logging. The service wraps the engine and sees the full per-rule results. | Logstash/JSON encoder plus MDC, Micrometer counters tagged by rule id and status, a latency timer |
 | Edge-case tests | table-driven `@ParameterizedTest` for each rule, a shared `ApplicationFixtures.valid()` builder with `with...` mutators | A rule contract test over every injected `EditRule`: unique id, non-blank description, never throws on a completely empty `ApplicationData`. New rules get this coverage automatically. | Add rows for leap-day DOB, whitespace, unicode digits, huge counts; property-based tests (jqwik) generating random null combinations |
