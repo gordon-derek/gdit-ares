@@ -1,6 +1,6 @@
 # FAFSA Edit Rule Processor: Plan
 
-Stack: Java 21, Spring Boot 3 (3.5.x), JUnit 5, AssertJ, MockMvc. Build tool: Maven, run through the wrapper (`./mvnw`). See DECISIONS.md.
+Stack: Java 21, Spring Boot 4 (4.2.x), JUnit 5, AssertJ, MockMvc. Build tool: Maven, run through the wrapper (`./mvnw`). See DECISIONS.md.
 
 ## 1. Model
 
