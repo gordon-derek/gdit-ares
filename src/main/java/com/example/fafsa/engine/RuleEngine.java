@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.springframework.stereotype.Component;
 
 /**
@@ -29,6 +30,11 @@ public class RuleEngine {
       if (!ids.add(rule.id())) {
         throw new IllegalStateException("Duplicate edit rule id: " + rule.id());
       }
+    }
+    Set<String> unknown = new TreeSet<>(settings.configuredRuleIds());
+    unknown.removeAll(ids);
+    if (!unknown.isEmpty()) {
+      throw new IllegalStateException("Configuration names unknown edit rule ids: " + unknown);
     }
   }
 
