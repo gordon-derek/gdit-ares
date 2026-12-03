@@ -13,3 +13,8 @@ management:
       base-path: /
       exposure:
         include: health
+
+fafsa:
+  batch:
+    # Upper bound on applications per /validate/batch call; bigger files should be split by the caller.
+    max-size: 1000
