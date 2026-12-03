@@ -54,6 +54,12 @@ class ValidationControllerTest {
   }
 
   @Test
+  void unknownFieldsAreIgnoredForForwardCompatibility() throws Exception {
+    postJson("{\"formVersion\": \"2028\", \"studentInfo\": {\"middleName\": \"Q\"}}")
+        .andExpect(status().isOk());
+  }
+
+  @Test
   void suppliedRequestIdIsEchoedInHeaderAndBody() throws Exception {
     mockMvc
         .perform(
@@ -121,6 +127,30 @@ class ValidationControllerTest {
         .andExpect(
             jsonPath(
                 "$.details", hasItem("maritalStatus: 'divorced' is not one of: single, married")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "number for a string  | {\"studentInfo\": {\"ssn\": 123456789}}        | studentInfo.ssn: expected a string",
+        "string for a number  | {\"household\": {\"numberInHousehold\": \"4\"}} | household.numberInHousehold: expected a number",
+        "int overflow         | {\"household\": {\"numberInHousehold\": 2147483648}} | household.numberInHousehold: number is out of range",
+        "bad date not echoed  | {\"studentInfo\": {\"dateOfBirth\": \"1999-99-99\"}} | studentInfo.dateOfBirth: not a valid date (expected YYYY-MM-DD)",
+      })
+  void typeErrorsReadCleanly(String name, String body, String detail) throws Exception {
+    postJson(body)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details[0]").value(detail));
+  }
+
+  @Test
+  void echoedValuesAreCapped() throws Exception {
+    postJson("{\"maritalStatus\": \"" + "x".repeat(5000) + "\"}")
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.details[0]")
+                .value("maritalStatus: '" + "x".repeat(32) + "…' is not one of: single, married"));
   }
 
   @Test

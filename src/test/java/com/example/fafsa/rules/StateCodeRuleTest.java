@@ -62,4 +62,16 @@ class StateCodeRuleTest {
             "Enter the two-letter postal code of the student's state of legal residence, e.g."
                 + " CA.");
   }
+
+  @Test
+  void longInvalidValueIsTruncatedInTheMessage() {
+    String huge = "A".repeat(10_000);
+    var violation =
+        new StateCodeRule()
+            .evaluate(com.example.fafsa.ApplicationFixtures.valid().stateOfResidence(huge).build())
+            .orElseThrow();
+
+    org.assertj.core.api.Assertions.assertThat(violation.message())
+        .isEqualTo("'" + "A".repeat(32) + "…' is not a valid US state code.");
+  }
 }

@@ -77,6 +77,13 @@ class BatchValidationTest {
   }
 
   @Test
+  void applicationsThatIsNotAnArrayIsRejected() throws Exception {
+    postBatch("{\"applications\": \"x\"}")
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details[0]").value("applications: expected an array"));
+  }
+
+  @Test
   void nullEntriesAreRejectedByIndex() throws Exception {
     postBatch(batchOf(VALID, "null"))
         .andExpect(status().isBadRequest())
