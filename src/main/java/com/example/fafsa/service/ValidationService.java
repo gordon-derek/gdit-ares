@@ -6,6 +6,8 @@ import com.example.fafsa.engine.RuleResult;
 import com.example.fafsa.engine.RuleStatus;
 import com.example.fafsa.engine.ValidationResult;
 import com.example.fafsa.model.ApplicationData;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +17,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Runs the engine and records the outcome. Logging lives here, not in rules, so rules stay pure and
- * every request gets exactly one summary line (ids and statuses only, never applicant data).
+ * Runs the engine and records the outcome. Logging and metrics live here, not in rules, so rules
+ * stay pure. Each request gets one summary log line (ids and statuses only, never applicant data);
+ * metrics count outcomes per application and per rule, so a rule that suddenly fails far more often
+ * after a rule change shows up on a dashboard.
  */
 @Service
 public class ValidationService {
@@ -24,13 +28,20 @@ public class ValidationService {
   private static final Logger log = LoggerFactory.getLogger(ValidationService.class);
 
   private final RuleEngine engine;
+  private final MeterRegistry meters;
+  private final Timer timer;
 
-  public ValidationService(RuleEngine engine) {
+  public ValidationService(RuleEngine engine, MeterRegistry meters) {
     this.engine = engine;
+    this.meters = meters;
+    this.timer =
+        Timer.builder("fafsa.validation.duration")
+            .description("Time to run all rules on one application")
+            .register(meters);
   }
 
   public ValidationResult validate(ApplicationData application, String requestId) {
-    ValidationResult result = engine.validate(application, requestId);
+    ValidationResult result = run(application, requestId);
     log.info(
         "Validated application: status={} failed={} ruleSet={}",
         result.status(),
@@ -47,7 +58,7 @@ public class ValidationService {
   public List<ValidationResult> validateAll(List<ApplicationData> applications, String requestId) {
     List<ValidationResult> results =
         IntStream.range(0, applications.size())
-            .mapToObj(i -> engine.validate(applications.get(i), requestId + "-" + i))
+            .mapToObj(i -> run(applications.get(i), requestId + "-" + i))
             .toList();
     log.info(
         "Validated batch: size={} statuses={} ruleSet={}",
@@ -63,6 +74,17 @@ public class ValidationService {
       counts.put(s, results.stream().filter(r -> r.status() == s).count());
     }
     return counts;
+  }
+
+  private ValidationResult run(ApplicationData application, String requestId) {
+    ValidationResult result = timer.record(() -> engine.validate(application, requestId));
+    meters.counter("fafsa.validations", "status", result.status().name()).increment();
+    for (RuleResult r : result.results()) {
+      meters
+          .counter("fafsa.rule.results", "rule", r.ruleId(), "status", r.status().name())
+          .increment();
+    }
+    return result;
   }
 
   private static List<String> failedRuleIds(ValidationResult result) {

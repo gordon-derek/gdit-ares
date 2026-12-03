@@ -6,15 +6,30 @@ spring:
       # Accept "dependent", "DEPENDENT", "Dependent" for enum values (the spec's samples use lowercase).
       accept-case-insensitive-enums: true
 
-# Serve the actuator health endpoint at /health (not /actuator/health) and expose nothing else.
+# Every log line carries the request id (set by RequestIdFilter). The "prod" profile switches to JSON.
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
+
+# Actuator under / instead of /actuator: /health and /metrics only.
 management:
   endpoints:
     web:
       base-path: /
       exposure:
-        include: health
+        include: health, metrics
 
 fafsa:
   batch:
     # Upper bound on applications per /validate/batch call; bigger files should be split by the caller.
     max-size: 1000
+  rules:
+    # Echoed in every response. Bump it whenever rules or overrides change, so a result can be traced to
+    # the rule set that produced it.
+    version: "2027-28.1"
+    # Per-rule switches, applied without a code change. Keys are rule ids in brackets. Examples:
+    #   "[FAFSA-009]":
+    #     enabled: false        # stop running a rule
+    #   "[FAFSA-005]":
+    #     severity: WARNING     # downgrade a rule while a policy question is open
+    overrides: {}

@@ -191,6 +191,21 @@ class RuleEngineTest {
   }
 
   @Test
+  void settingsNamingAnUnknownRuleAreRejectedAtStartup() {
+    RuleSettings typo =
+        new DefaultRuleSettings() {
+          @Override
+          public Set<String> configuredRuleIds() {
+            return Set.of("R-1", "R-9");
+          }
+        };
+
+    assertThatThrownBy(() -> new RuleEngine(List.of(FakeRule.passing("R-1", calls)), typo))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("R-9");
+  }
+
+  @Test
   void noRulesMeansValid() {
     ValidationResult result = engine().validate(APP, "req-1");
 

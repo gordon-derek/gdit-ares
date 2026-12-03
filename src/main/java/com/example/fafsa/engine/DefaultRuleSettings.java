@@ -1,9 +1,9 @@
 package com.example.fafsa.engine;
 
-import org.springframework.stereotype.Component;
-
-/** Every rule enabled at its own severity. */
-@Component
+/**
+ * Every rule enabled at its own severity. Used where no configuration applies, such as unit tests;
+ * the application runs with {@code ConfigRuleSettings}.
+ */
 public class DefaultRuleSettings implements RuleSettings {
 
   static final String RULE_SET_VERSION = "2027-28.1";
