@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: fafsa-edit-rules
+
+# Serve the actuator health endpoint at /health (not /actuator/health) and expose nothing else.
+management:
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health
