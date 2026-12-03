@@ -1,6 +1,10 @@
 spring:
   application:
     name: fafsa-edit-rules
+  jackson:
+    mapper:
+      # Accept "dependent", "DEPENDENT", "Dependent" for enum values (the spec's samples use lowercase).
+      accept-case-insensitive-enums: true
 
 # Serve the actuator health endpoint at /health (not /actuator/health) and expose nothing else.
 management:

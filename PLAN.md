@@ -112,7 +112,7 @@ com.example.fafsa
 Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "next two hours" items in section 4. Do docs before the stretch work. Every cut item below is built as a thin version with a seam (see section 4), so the stretch work adds code instead of rewriting MVP code.
 
 - [x] **1. Scaffold:** Spring Boot project, `.gitignore` (no build output), `/health`, `test` runs green. Also: Maven wrapper, CI (GitHub Actions on PR + push to `main`), Spotless format check, `-Xlint:all -Werror`.
-- [ ] **2. Request model:** records and enums from 1.1, Jackson config, `POST /api/v1/validate` stub. Tests: deserializes both sample payloads, missing sections become null.
+- [x] **2. Request model:** records and enums from 1.1, Jackson config, `POST /api/v1/validate` stub. Tests: deserializes both sample payloads, missing sections become null.
 - [ ] **3. Engine core:** `EditRule`, result model, `RuleEngine`, overall-status logic. Tests with fake rules: all-pass, error, warning-only, skipped, no short-circuit, stable ordering.
 - [ ] **4. Field-level rules:** 002, 004, 006. Tests: valid, invalid, null, dashes in SSN, lowercase state, zero income.
 - [ ] **5. Computed rules:** 001 and 009 (injected `Clock`), and 005. Tests: exactly 14 today, day before the 14th birthday, leap-day DOB, future DOB, exactly 120 vs 121, equal counts.
@@ -127,7 +127,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 
 - [x] Maven or Gradle: **Maven** (wrapper checked in). See DECISIONS.md.
 - [ ] SSN strictness: exactly 9 digits (reject dashes) vs normalize first. Current lean: reject, and document.
-- [ ] `dateOfBirth` as `LocalDate` (bad format gives a 400) vs `String` parsed in the rule (bad format gives a rule failure). Current lean: `LocalDate`.
+- [x] `dateOfBirth` as **`LocalDate`**: a badly formatted date is a 400, not a rule failure. See DECISIONS.md.
 - [x] Spouse SSN format: **separate FAFSA-008 (WARNING)**, in the MVP. Age > 120 added as FAFSA-009 (WARNING).
 - [ ] Rules as code with YAML overrides (current lean) vs full config-defined rules
 
