@@ -4,11 +4,11 @@ Each decision gives the choice, the reason, and what would change our minds. Top
 
 ## Settled
 
-### Java 21 + Spring Boot 3.5
+### Java 21 + Spring Boot 4
 
-- **Choice:** Java 21 (LTS), Spring Boot 3.5.x.
-- **Why:** Records cover the request and result model with no boilerplate. Spring gives us dependency injection over `List<EditRule>`, Jackson, `@ControllerAdvice` and MockMvc out of the box, so the code we write is the rules, not plumbing.
-- **Note:** start.spring.io now generates Boot 4.x only. We pin the last 3.x line because the plan targets Boot 3. Moving to Boot 4 is a contained upgrade: Jackson 3 package names and test auto-configure imports change. Nothing in the design depends on the 3.x line.
+- **Choice:** Java 21 (LTS), Spring Boot 4.2.
+- **Why Java/Spring:** It matches the team's stack. Records cover the request and result model with no boilerplate. Spring gives us dependency injection over `List<EditRule>`, Jackson, `@ControllerAdvice` and MockMvc out of the box, so the code we write is the rules, not plumbing.
+- **Why 4.x and not 3.5:** Spring Boot 3.5's free support has ended, and a new service shouldn't start on an unsupported line. The scaffold first used 3.5 and was moved up before any model code existed, so the switch only touched the POM (starters were renamed to `webmvc` and `webmvc-test`) and one test import. Boot 4 brings Jackson 3 (`tools.jackson.*`), which is what the request model will use.
 
 ### Maven (with wrapper)
 
