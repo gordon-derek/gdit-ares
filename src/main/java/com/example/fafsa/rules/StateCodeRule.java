@@ -55,7 +55,7 @@ public class StateCodeRule implements EditRule {
       return Optional.of(
           new Violation(
               FIELD,
-              "'" + state + "' is not a valid US state code.",
+              Echo.quoted(state) + " is not a valid US state code.",
               "Use a two-letter postal code for one of the 50 states or DC, e.g. CA. US"
                   + " territories are not accepted."));
     }

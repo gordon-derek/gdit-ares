@@ -1,8 +1,10 @@
 package com.example.fafsa.api;
 
+import com.example.fafsa.rules.Echo;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.exc.MismatchedInputException;
@@ -90,6 +93,9 @@ public class ApiExceptionHandler {
       String message,
       List<String> details,
       HttpServletRequest req) {
+    if (status.is4xxClientError()) {
+      log.info("Rejected request: status={} code={}", status.value(), code);
+    }
     return ResponseEntity.status(status)
         .body(new ApiError(RequestIds.current(req), code, message, details));
   }
@@ -105,15 +111,19 @@ public class ApiExceptionHandler {
             Arrays.stream(target.getEnumConstants())
                 .map(c -> c.toString().toLowerCase(Locale.ROOT))
                 .collect(Collectors.joining(", "));
-        return where + "'" + ife.getValue() + "' is not one of: " + accepted;
+        return where + Echo.quoted(ife.getValue()) + " is not one of: " + accepted;
       }
       if (target == LocalDate.class) {
-        return where + "'" + ife.getValue() + "' is not a valid date (expected YYYY-MM-DD)";
+        // The submitted text is not echoed: it is a (garbled) date of birth.
+        return where + "not a valid date (expected YYYY-MM-DD)";
       }
-      return where + "value is not a valid " + typeName(target);
+      return where + "expected " + typeName(target);
     }
     if (e instanceof MismatchedInputException mie) {
       return where + "expected " + typeName(mie.getTargetType());
+    }
+    if (e instanceof InputCoercionException) {
+      return where + "number is out of range";
     }
     if (e instanceof StreamReadException sre && sre.getLocation() != null) {
       return "malformed JSON at line "
@@ -148,6 +158,9 @@ public class ApiExceptionHandler {
     }
     if (type == LocalDate.class) {
       return "a date (YYYY-MM-DD)";
+    }
+    if (type.isArray() || Collection.class.isAssignableFrom(type)) {
+      return "an array";
     }
     if (type.isRecord()) {
       return "an object";
