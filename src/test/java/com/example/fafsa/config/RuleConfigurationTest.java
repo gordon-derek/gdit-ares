@@ -56,7 +56,7 @@ class RuleConfigurationTest {
         .andExpect(jsonPath("$.results[1].severity").value("WARNING"))
         // FAFSA-009 is disabled: left out entirely, not reported as SKIPPED.
         .andExpect(jsonPath("$.results[*].ruleId", not(hasItem("FAFSA-009"))))
-        .andExpect(jsonPath("$.results.length()").value(8));
+        .andExpect(jsonPath("$.results.length()").value(10));
   }
 
   @Test
