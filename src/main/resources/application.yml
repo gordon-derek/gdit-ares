@@ -31,7 +31,7 @@ fafsa:
   # whatever its own zone. Federal Student Aid processing deadlines are in US Eastern time.
   time-zone: America/New_York
   http:
-    # Largest request body accepted (413 above it). A full batch of 1000 applications is about 400 KB.
+    # Largest request body accepted (413 above it). A full batch of 1000 applications is about 315 KB.
     max-request-size: 1MB
   batch:
     # Upper bound on applications per /validate/batch call; bigger files should be split by the caller.

@@ -77,8 +77,8 @@ Nothing else changes. The engine, controller, response format and metrics pick t
   - A date that isn't `YYYY-MM-DD`.
   - An enum value that isn't recognized (the error lists the accepted values).
 
-  `details` names the JSON path, for example `studentInfo.dateOfBirth: '2003-13-45' is not a valid date (expected YYYY-MM-DD)`.
-- **Other errors:** 415 for a non-JSON content type, 405 for the wrong method, 404 for an unknown path, 500 for bugs. Every error uses the same `ApiError {requestId, code, message, details}` shape.
+  `details` names the JSON path, for example `studentInfo.dateOfBirth: not a valid date (expected YYYY-MM-DD)`. Dates aren't echoed back; other values are, cut to 32 characters, and SSNs never are.
+- **Other errors:** 413 for a body over the size limit, 415 for a non-JSON content type, 405 for the wrong method, 404 for an unknown path, 500 for bugs. The batch endpoint adds 400 `INVALID_BATCH` and `BATCH_TOO_LARGE`. Every error uses the same `ApiError {requestId, code, message, details}` shape.
 - **Request ids:** A caller's `X-Request-Id` is reused if it is short and log-safe; otherwise a UUID is generated. The id is returned in the response header and body, including error bodies, and appears in every log line for the request. Batch items get `<requestId>-<index>`.
 - **Unknown JSON fields are ignored.** This keeps clients working when they send fields from a newer form version. The cost is that a misspelled field reads as missing, but a missing required field still fails its rule visibly.
 
@@ -131,7 +131,7 @@ Found while testing the running service and left out on purpose; each is small t
 | FAFSA-006 state | The 50 states plus DC. Territories (PR, GU, VI, AS, MP) and military codes (AA, AE, AP) are rejected. Matching is case-insensitive (`ca` passes, as enums do), with no trimming. |
 | FAFSA-007 spouse | Required only when married. First name, last name and SSN must all be present, and the message names what's missing. SSN *format* is FAFSA-008's concern. |
 | Missing statuses | The spec doesn't list `dependencyStatus` or `maritalStatus` as required, but without them FAFSA-003 and FAFSA-007 are skipped, so leaving one out would dodge those checks. FAFSA-010 and FAFSA-011 (ERROR) require them. |
-| Violation `field` | A single JSON path when one field is at fault. When several are (FAFSA-004 with both incomes negative, FAFSA-005), it names the enclosing object (`income`, `household`). |
+| Violation `field` | Always a single JSON path, so a client can highlight one form field. When two fields of one object are at fault together (FAFSA-004 with both incomes negative), it names the object (`income`). FAFSA-005 names `household.numberInCollege`, the count the applicant is most likely to correct. |
 
 ## Platform choices
 
@@ -171,27 +171,29 @@ Found while testing the running service and left out on purpose; each is small t
 - **CI:** Every PR and push to `main` runs `./mvnw verify`:
   - compile with warnings as errors;
   - the tests;
-  - a JaCoCo coverage floor (90% of lines, 85% of branches; currently about 96% and 90%);
+  - a JaCoCo coverage floor (90% of lines, 85% of branches; currently about 97% and 90%);
   - a google-java-format check.
 
-  It then starts the packaged jar and smoke-tests it over real HTTP. One PR comment, updated on every run, shows test results and coverage by package. The full reports are uploaded as artifacts. CodeQL scans for security issues on PRs and weekly, and Dependabot opens weekly update PRs for Maven dependencies and GitHub Actions.
+  It then starts the packaged jar and smoke-tests it over real HTTP. One PR comment, updated on every run, shows test results and coverage by package. The full reports are uploaded as artifacts. CodeQL scans for security issues on PRs, on pushes to `main` and weekly, and Dependabot opens weekly update PRs for Maven dependencies and GitHub Actions.
 
 ### Testing strategy
 
 - **Rule tests:** Each rule has a table-driven unit test, with no Spring, built from a shared `ApplicationFixtures.valid()` builder. Each test changes only the field it's about, so the reason a rule fails is visible in the test itself.
 - **Engine tests:** These use fake rules for every status path, ordering, no short-circuiting, duplicate ids, and settings overrides.
 - **Contract test:** Runs over every registered rule.
-- **HTTP tests:** Cover the 200/400/415/405 contract, request ids, batch limits and configuration overrides.
+- **HTTP tests:** Cover the 200/400/404/405/413/415 contract, request ids, security headers (HSTS only over HTTPS), batch limits and configuration overrides. MockMvc can't send a chunked body, so the size limit while reading has its own filter unit test and was also checked against the real server.
 - **End-to-end tests:** Run both assignment samples with the clock pinned to a fixed date. The invalid sample fails exactly FAFSA-001 to FAFSA-007.
+- **Manual testing:** The [Bruno collection](bruno/) runs every endpoint and error code against a running service, with tests on each response.
 
 ## How this was built (AI usage)
 
-- **Who decided what:** Derek wrote the plan (PLAN.md) with an AI assistant, then built it with Claude Code. Derek made the design calls at checkpoints: Boot 4 over 3.5, adding the two WARNING rules so severity carries real weight, keeping CI's summary inline, and one commit per plan step.
+- **Who decided what:** I wrote the plan (PLAN.md) with an AI assistant, then built it with Claude Code. I made the design calls at checkpoints: Boot 4 over 3.5, adding the two WARNING rules so severity carries real weight, keeping CI's summary inline, one commit per plan step, and which review findings to fix.
 - **Who wrote what:**
   - The engine, API and integration code were written in the main Claude Code session.
-  - The nine rules were written by three parallel sub-agents from exact specifications (messages, guards, test cases).
+  - The first nine rules were written by three parallel sub-agents from exact specifications (messages, guards, test cases).
   - A separate QA agent then checked the running service against the assignment's criteria.
-- **Git history:** Each commit is one step of the plan and passes the tests on its own.
+  - After reviewing the finished service against the assignment, I had Claude Code add transport security, CI hardening and the accuracy fixes (FAFSA-010/011, the age time zone, the FAFSA-004 field path), plus the Bruno collection.
+- **Git history:** Each commit is one plan step or one self-contained fix, and passes the tests on its own. Every change went through a PR and merged only with CI and CodeQL green.
 
 ## Time spent
 
