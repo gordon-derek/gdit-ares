@@ -81,11 +81,39 @@ Nothing else changes. The engine, controller, response format and metrics pick t
 - **Request ids:** A caller's `X-Request-Id` is reused if it is short and log-safe; otherwise a UUID is generated. The id is returned in the response header and body, including error bodies, and appears in every log line for the request. Batch items get `<requestId>-<index>`.
 - **Unknown JSON fields are ignored.** This keeps clients working when they send fields from a newer form version. The cost is that a misspelled field reads as missing, but a missing required field still fails its rule visibly.
 
+## Transport security
+
+The service carries names, SSNs and dates of birth, so it assumes a hostile network and treats HTTPS as mandatory in any real deployment.
+
+- **Where TLS ends:** Normally at a load balancer or ingress in front of the service, which owns the certificates.
+  - `server.forward-headers-strategy: native` makes Tomcat honor that proxy's `X-Forwarded-Proto` and `X-Forwarded-For`.
+  - Tomcat only does so for requests from internal (private-network) addresses, so a client on the internet can't claim it used HTTPS.
+- **Serving HTTPS directly:** For deployments without a proxy, the `https` profile does it from PEM files (`TLS_CERT_FILE`, `TLS_KEY_FILE`):
+  - TLS 1.3 and 1.2 only; 1.0 and 1.1 are deprecated by RFC 8996.
+  - HTTP/2 is enabled.
+  - Certificates reload when the files change, so rotation needs no restart.
+  - There is deliberately no plain-HTTP port and no redirect. A redirect would mean the client had already sent the application unencrypted, so the client should fail instead.
+- **Response headers:** Set on every response, including errors and 413s:
+  - `Strict-Transport-Security` (one year, subdomains), only when the request arrived over HTTPS, as RFC 6797 requires.
+  - `Cache-Control: no-store`, so no cache keeps a person's results.
+  - `X-Content-Type-Options: nosniff`, a deny-all `Content-Security-Policy` and `Referrer-Policy: no-referrer`, since responses are data, never pages.
+- **Request size:** Bodies over `fafsa.http.max-request-size` (default 1 MB) get 413 `PAYLOAD_TOO_LARGE`.
+  - A full 1000-application batch is about 315 KB, so the limit never gets in the way of legitimate use.
+  - Without the limit, Tomcat would read and parse JSON bodies of any size.
+  - A declared `Content-Length` over the limit is refused before reading. A chunked body is cut off once it passes the limit while being read.
+- **Not added: Spring Security.** There's no authentication in the assignment, and adding Spring Security just for headers brings defaults that would need undoing. A real deployment would add OAuth2 resource-server authentication at this point, and the header filter would move into Spring Security's header config.
+- **Checked by hand:** The real server was started with a self-signed certificate:
+  - TLS 1.3 connected; a client capped at TLS 1.1 failed the handshake.
+  - Plain HTTP to the TLS port got no data.
+  - HSTS was present.
+  - Chunked and declared-length 2 MB bodies got 413.
+
+  HTTP/2 itself wasn't verified, because the local curl lacks HTTP/2 support.
+
 ## Known gaps
 
 Found while testing the running service and left out on purpose; each is small to add.
 
-- **Request size:** There is no limit on request body size. Quoted values in messages are capped at 32 characters, so a huge field can't make a huge response, but the body is still fully read. In a deployment the gateway or ingress would cap request size. Batches are already capped by count.
 - **400s report one field at a time:** Jackson stops reading at the first malformed field, so a 400 names one field. Rule failures are different: in a 200 response, every rule's problem is reported at once.
 - **Oversized headers:** A request whose headers exceed Tomcat's limit, such as a 10 KB `X-Request-Id`, is rejected by Tomcat before the app runs. It gets Tomcat's plain 400, without a request id.
 - **Unchecked edge cases:** A household of 0 and negative counts aren't flagged (see FAFSA-005 below). Neither are missing dependency or marital statuses.
@@ -138,7 +166,13 @@ Found while testing the running service and left out on purpose; each is small t
   - `fafsa.rule.results{rule,status}`: a rule whose failure rate jumps after a change shows up here.
   - `fafsa.validation.duration`
 - **Health:** `/health`. Only `/health` and `/metrics` are exposed.
-- **CI:** Every PR and push to `main` runs `./mvnw verify`: compile with warnings as errors, the tests, and a google-java-format check. A test summary is posted on the PR.
+- **CI:** Every PR and push to `main` runs `./mvnw verify`:
+  - compile with warnings as errors;
+  - the tests;
+  - a JaCoCo coverage floor (90% of lines, 85% of branches; currently about 96% and 90%);
+  - a google-java-format check.
+
+  It then starts the packaged jar and smoke-tests it over real HTTP. One PR comment, updated on every run, shows test results and coverage by package. The full reports are uploaded as artifacts. CodeQL scans for security issues on PRs and weekly, and Dependabot opens weekly update PRs for Maven dependencies and GitHub Actions.
 
 ### Testing strategy
 
