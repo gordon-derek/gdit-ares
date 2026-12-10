@@ -1,6 +1,6 @@
 package com.example.fafsa.api;
 
-import com.example.fafsa.rules.Echo;
+import com.example.fafsa.support.Echo;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.util.Arrays;

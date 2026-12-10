@@ -1,4 +1,4 @@
-package com.example.fafsa.rules;
+package com.example.fafsa.support;
 
 /**
  * Quotes a submitted value for use in a message, capped in length so a huge input cannot make a
@@ -6,7 +6,7 @@ package com.example.fafsa.rules;
  */
 public final class Echo {
 
-  static final int MAX_LENGTH = 32;
+  public static final int MAX_LENGTH = 32;
 
   private Echo() {}
 
