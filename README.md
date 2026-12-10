@@ -49,7 +49,7 @@ The response is always 200 once the body parses, however many rules fail. Abridg
   "requestId": "3f1c9a2e-5b7d-4c1e-9a0f-2d8e6b4c7a11",
   "ruleSetVersion": "2027-28.1",
   "status": "INVALID",
-  "summary": { "passed": 1, "failed": 7, "skipped": 1, "errors": 7, "warnings": 0 },
+  "summary": { "passed": 3, "failed": 7, "skipped": 1, "errors": 7, "warnings": 0 },
   "results": [
     {
       "ruleId": "FAFSA-001",
@@ -87,7 +87,8 @@ The response is always 200 once the body parses, however many rules fail. Abridg
       "severity": "WARNING",
       "status": "PASSED",
       "violation": null
-    }
+    },
+    "... FAFSA-010 and FAFSA-011 PASSED (both statuses are given) ..."
   ]
 }
 ```
@@ -157,8 +158,10 @@ curl -s localhost:8080/metrics/fafsa.rule.results   # count by rule and status
 | FAFSA-007 | ERROR | Spouse first name, last name and SSN are given | married |
 | FAFSA-008 | WARNING | Spouse SSN is exactly 9 digits | married, spouse SSN given |
 | FAFSA-009 | WARNING | Student is not older than 120 | DOB given and not in the future |
+| FAFSA-010 | ERROR | Dependency status is given | always |
+| FAFSA-011 | ERROR | Marital status is given | always |
 
-FAFSA-001 to FAFSA-007 are the assignment's required rules. FAFSA-008 and FAFSA-009 flag likely data-entry mistakes without blocking the application; see DECISIONS.md.
+FAFSA-001 to FAFSA-007 are the assignment's required rules. FAFSA-008 and FAFSA-009 flag likely data-entry mistakes without blocking the application. FAFSA-010 and FAFSA-011 make sure the statuses that switch on FAFSA-003 and FAFSA-007 are present, so leaving one out can't skip those checks silently. See DECISIONS.md.
 
 ## Configuration
 
@@ -210,7 +213,7 @@ CodeQL security scanning runs on PRs and weekly. Dependabot proposes dependency 
 
 ## Adding a rule
 
-1. Add a class to [rules/](src/main/java/com/example/fafsa/rules/) that implements `EditRule` and is annotated `@Component`, with the next id (`FAFSA-010`). Put any condition in `appliesTo`, and return a `Violation(field, message, howToFix)` from `evaluate`. [ParentIncomeRule.java](src/main/java/com/example/fafsa/rules/ParentIncomeRule.java) is a short example of a conditional rule.
+1. Add a class to [rules/](src/main/java/com/example/fafsa/rules/) that implements `EditRule` and is annotated `@Component`, with the next id (`FAFSA-012`). Put any condition in `appliesTo`, and return a `Violation(field, message, howToFix)` from `evaluate`. [ParentIncomeRule.java](src/main/java/com/example/fafsa/rules/ParentIncomeRule.java) is a short example of a conditional rule.
 2. Add a unit test next to the others. [ApplicationFixtures.valid()](src/test/java/com/example/fafsa/ApplicationFixtures.java) gives a valid application; change only the fields the rule is about.
 
 That's all. The engine, the API, metrics and the rule contract test pick the new rule up automatically.

@@ -10,13 +10,13 @@ Design decisions, trade-offs and assumptions. The first section answers the assi
 - **Why:**
   - **The logic is the risky part, so it gets types and tests.** Rules like "age in full years on today's date", "parent income only for dependents" or "which spouse fields are missing" are easy to express and unit-test in Java, and hard to express correctly in a config DSL. Each rule has its own table-driven test.
   - **The changes that happen mid-year are mostly switches.** "Turn this edit off while policy decides", "downgrade it to a warning" and "relabel the rule set" are exactly what `fafsa.rules.overrides` covers, with no deploy of new code.
-  - **A DSL or database costs more than it saves at 9 rules.** It needs its own validation, versioning, tooling and tests before it is safer than code. If the rule count grew to hundreds and policy staff needed to author simple field checks, the next step is a `ConfigDrivenRule` (field, operator, value) that implements `EditRule` next to the coded rules. The engine would not change.
+  - **A DSL or database costs more than it saves at 11 rules.** It needs its own validation, versioning, tooling and tests before it is safer than code. If the rule count grew to hundreds and policy staff needed to author simple field checks, the next step is a `ConfigDrivenRule` (field, operator, value) that implements `EditRule` next to the coded rules. The engine would not change.
 - **Trade-off:** A new rule or a changed condition is a code change and a deploy. In return it is reviewed, tested and versioned like any other code.
 
 ### Rule priority and ordering: none needed, results in id order
 
 - Rules are independent: no rule reads another rule's result, and each only reads the application. So execution order cannot change any outcome.
-- The engine still runs and reports rules in id order (`FAFSA-001` … `FAFSA-009`), so responses are stable and diffable, and a test pins this.
+- The engine still runs and reports rules in id order (`FAFSA-001` … `FAFSA-011`), so responses are stable and diffable, and a test pins this.
 - The engine rejects duplicate rule ids at startup.
 
 ### Error handling: collect everything, never stop at the first failure
@@ -33,6 +33,7 @@ Design decisions, trade-offs and assumptions. The first section answers the assi
   - **FAFSA-008 vs FAFSA-007:** FAFSA-008 (spouse SSN format) only applies when a spouse SSN is present. A missing spouse SSN is FAFSA-007's ERROR, reported once.
   - **FAFSA-009 vs FAFSA-001:** FAFSA-009 (age over 120) only applies when the date of birth is present and not in the future. Missing or future dates are FAFSA-001's.
   - **FAFSA-004 vs FAFSA-003:** FAFSA-004 (no negative income) passes missing amounts. Presence is FAFSA-003's job.
+  - **FAFSA-010/011 vs FAFSA-003/007:** a missing status makes the conditional rule SKIPPED, and FAFSA-010 or FAFSA-011 reports it as an ERROR. The gap is reported once, by the rule that owns it.
 - A rule whose guard is false is reported as **SKIPPED**, not PASSED. "We didn't check this" and "we checked and it's fine" are different answers.
 - If two rules ever did contradict, that would be a policy bug. The fix is to change one rule's condition, not to have the engine pick a winner.
 
@@ -48,7 +49,7 @@ Design decisions, trade-offs and assumptions. The first section answers the assi
 
 ### Extensibility: adding a rule is one class and one test
 
-1. Create a `@Component` class in `rules/` implementing `EditRule`, with the next free id (`FAFSA-010`).
+1. Create a `@Component` class in `rules/` implementing `EditRule`, with the next free id (`FAFSA-012`).
 2. Put any condition in `appliesTo`, and return a `Violation(field, message, howToFix)` from `evaluate`.
 3. Add a table-driven unit test next to the others.
 
@@ -56,7 +57,7 @@ Nothing else changes. The engine, controller, response format and metrics pick t
 
 ### Severity levels: ERROR blocks, WARNING asks for review
 
-- **ERROR:** The application can't be processed as submitted. All 7 required rules are ERROR.
+- **ERROR:** The application can't be processed as submitted. All 7 required rules are ERROR, and so are FAFSA-010 and FAFSA-011 (missing dependency or marital status): without them the application can't be routed through the conditional rules.
 - **WARNING:** Probably a data-entry mistake a person should look at, but processing can continue:
   - **FAFSA-008:** The spouse SSN format. The spec only requires spouse info to be present.
   - **FAFSA-009:** An age over 120, taken from the assignment's own "between 14 and 120" example. The spec only requires "at least 14".
@@ -116,20 +117,21 @@ Found while testing the running service and left out on purpose; each is small t
 
 - **400s report one field at a time:** Jackson stops reading at the first malformed field, so a 400 names one field. Rule failures are different: in a 200 response, every rule's problem is reported at once.
 - **Oversized headers:** A request whose headers exceed Tomcat's limit, such as a 10 KB `X-Request-Id`, is rejected by Tomcat before the app runs. It gets Tomcat's plain 400, without a request id.
-- **Unchecked edge cases:** A household of 0 and negative counts aren't flagged (see FAFSA-005 below). Neither are missing dependency or marital statuses.
+- **Unchecked edge cases:** A household of 0 and negative counts aren't flagged (see FAFSA-005 below).
 
 ## Assumptions about the rules
 
 | Rule | Assumption |
 |---|---|
-| FAFSA-001 age | Age is counted in full years on the server's date (injected `Clock`, system time zone): on the 14th birthday the student is 14. A leap-day birthday turns over on March 1 in non-leap years. A future date gets its own message. A missing DOB fails this rule. |
+| FAFSA-001 age | Age is counted in full years on today's date in the configured `fafsa.time-zone` (default `America/New_York`, via the injected `Clock`), so the answer doesn't depend on where the server runs: on the 14th birthday the student is 14. A leap-day birthday turns over on March 1 in non-leap years. A future date gets its own message. A missing DOB fails this rule. |
 | FAFSA-002 SSN | Exactly 9 ASCII digits. Dashes and spaces are **rejected, not normalized**, so what passes is already canonical. The message tells the user to drop the dashes. SSN values are never echoed back or logged. |
 | FAFSA-003 parent income | Required only when `dependencyStatus` is `dependent`. 0 counts as reported. |
 | FAFSA-004 income | Zero is allowed; missing amounts pass here. |
 | FAFSA-005 household | Equal counts pass. Skipped if either count is missing, since the spec doesn't require the counts. Negative counts are not checked (not in the spec). |
 | FAFSA-006 state | The 50 states plus DC. Territories (PR, GU, VI, AS, MP) and military codes (AA, AE, AP) are rejected. Matching is case-insensitive (`ca` passes, as enums do), with no trimming. |
 | FAFSA-007 spouse | Required only when married. First name, last name and SSN must all be present, and the message names what's missing. SSN *format* is FAFSA-008's concern. |
-| Missing statuses | If `dependencyStatus` or `maritalStatus` is missing, the conditional rules are skipped and no rule flags it, because the spec doesn't list them as required. A "required fields" rule would be the natural FAFSA-010. |
+| Missing statuses | The spec doesn't list `dependencyStatus` or `maritalStatus` as required, but without them FAFSA-003 and FAFSA-007 are skipped, so leaving one out would dodge those checks. FAFSA-010 and FAFSA-011 (ERROR) require them. |
+| Violation `field` | A single JSON path when one field is at fault. When several are (FAFSA-004 with both incomes negative, FAFSA-005), it names the enclosing object (`income`, `household`). |
 
 ## Platform choices
 
