@@ -79,12 +79,14 @@ Results are returned for every rule in stable id order, including `PASSED` and `
 | FAFSA-001 | Student age | ERROR | always | `studentInfo.dateOfBirth` | DOB missing, DOB in the future, or age < 14 on `Clock` today |
 | FAFSA-002 | SSN format | ERROR | always | `studentInfo.ssn` | missing or not exactly 9 digits |
 | FAFSA-003 | Parent income required | ERROR | dependent | `income.parentIncome` | missing |
-| FAFSA-004 | Income non-negative | ERROR | always | `income.studentIncome`, `income.parentIncome` | either present value < 0 (null values pass here) |
+| FAFSA-004 | Income non-negative | ERROR | always | `income.studentIncome`, `income.parentIncome`, or `income` if both | either present value < 0 (null values pass here) |
 | FAFSA-005 | College <= household | ERROR | both counts present | `household.*` | `numberInCollege` > `numberInHousehold` |
 | FAFSA-006 | State code | ERROR | always | `stateOfResidence` | missing or not in 50 states + DC |
 | FAFSA-007 | Spouse info required | ERROR | married | `spouseInfo` | missing, or name or SSN blank |
 | FAFSA-008 | Spouse SSN format | WARNING | married and spouse SSN present | `spouseInfo.ssn` | not exactly 9 digits |
 | FAFSA-009 | Age plausibility | WARNING | DOB present and not in the future | `studentInfo.dateOfBirth` | age > 120 on `Clock` today |
+| FAFSA-010 | Dependency status required | ERROR | always | `dependencyStatus` | missing |
+| FAFSA-011 | Marital status required | ERROR | always | `maritalStatus` | missing |
 
 The 7 required rules are ERROR: each one blocks processing. The two WARNING rules flag likely data-entry mistakes that a person should review but that shouldn't block the application. 009 uses the "Age must be between 14 and 120" example from the assignment's background. 008 extends the spec's SSN format rule to the spouse. With these two rules, `VALID_WITH_WARNINGS` can happen with real data, not just fake rules in tests.
 
@@ -125,6 +127,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 - [x] **11. Docs:** README (build/run/test, curl examples), DECISIONS.md, honest time spent.
 - [x] **12. Transport security:** security headers (HSTS over HTTPS only, no-store, nosniff, CSP), forwarded headers trusted from internal proxies only, `https` profile (TLS 1.2/1.3, PEM, reload on rotation), 1 MB request body limit with 413. Tests: headers on 200/400/413, HSTS only when secure, limit by length and while reading.
 - [x] **13. CI hardening:** JaCoCo coverage floor in `verify`, coverage in the PR comment, packaged-jar smoke test, report artifacts, CodeQL, Dependabot.
+- [x] **14. Accuracy fixes:** FAFSA-010/011 require dependency and marital status (a missing one no longer skips FAFSA-003/007 silently); age uses a configured time zone (`fafsa.time-zone`); FAFSA-004 reports `income` when both values are negative; `Echo` moved to `support/`; `FafsaApplication` excluded from coverage.
 
 ## 3. Open decisions
 
@@ -140,7 +143,7 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 |---|---|---|---|
 | Batch endpoint | none | `RuleEngine.validate(app, requestId)` is stateless and takes one application, so batch is `map(engine::validate)`. Response types stay per-application. | `/validate/batch` with size limit and index mapping, parallel execution, per-item results, NDJSON streaming for large files |
 | Rule config / toggles | defaults only | The engine asks a `RuleSettings` (`isEnabled(id)`, `severityFor(rule)`) and uses the effective severity for overall status. MVP implementation returns the rule's own severity and `true`. A constant `ruleSetVersion` is already in every response. | Bind `RuleSettings` to `@ConfigurationProperties` / `application.yml`, derive `ruleSetVersion` from the config hash, add a `ConfigDrivenRule` (field, operator, value) implementing `EditRule` next to the coded rules |
-| Adding a rule (FAFSA-010+) | 008 and 009 are built this way in the MVP to prove the path | One shared `SsnFormat.isValid()` helper used by 002 and 008. The contract test covers new rules automatically. Rule ids are allocated through 009. | One new `@Component` plus its test, with no engine or controller changes |
+| Adding a rule (FAFSA-012+) | 008 and 009 are built this way in the MVP to prove the path | One shared `SsnFormat.isValid()` helper used by 002 and 008. The contract test covers new rules automatically. Rule ids are allocated through 011. | One new `@Component` plus its test, with no engine or controller changes |
 | Request id filter | `RequestIds.resolve(header)` helper (use `X-Request-Id` or generate a UUID), called from the controller and the exception handler | All code gets the id through that one helper, never by generating its own | A servlet filter calls the same helper, stores the id in MDC, and logging picks it up with no signature changes |
 | Structured logging and metrics | one SLF4J line per request (request id, overall status, failed rule ids), in the service layer, never in rules | Rules stay free of logging. The service wraps the engine and sees the full per-rule results. | Logstash/JSON encoder plus MDC, Micrometer counters tagged by rule id and status, a latency timer |
 | Edge-case tests | table-driven `@ParameterizedTest` for each rule, a shared `ApplicationFixtures.valid()` builder with `with...` mutators | A rule contract test over every injected `EditRule`: unique id, non-blank description, never throws on a completely empty `ApplicationData`. New rules get this coverage automatically. | Add rows for leap-day DOB, whitespace, unicode digits, huge counts; property-based tests (jqwik) generating random null combinations |
