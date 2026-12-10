@@ -66,14 +66,16 @@ class EndToEndValidationTest {
                         "FAFSA-006",
                         "FAFSA-007",
                         "FAFSA-008",
-                        "FAFSA-009")))
+                        "FAFSA-009",
+                        "FAFSA-010",
+                        "FAFSA-011")))
         .andExpect(
             jsonPath("$.results[*].status")
                 .value(
                     contains(
                         "PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "SKIPPED",
-                        "SKIPPED", "PASSED")))
-        .andExpect(jsonPath("$.summary.passed").value(7))
+                        "SKIPPED", "PASSED", "PASSED", "PASSED")))
+        .andExpect(jsonPath("$.summary.passed").value(9))
         .andExpect(jsonPath("$.summary.failed").value(0))
         .andExpect(jsonPath("$.summary.skipped").value(2));
   }
@@ -87,8 +89,10 @@ class EndToEndValidationTest {
                 .value(
                     contains(
                         "FAILED", "FAILED", "FAILED", "FAILED", "FAILED", "FAILED", "FAILED",
-                        "SKIPPED", "PASSED")))
+                        "SKIPPED", "PASSED", "PASSED", "PASSED")))
+        .andExpect(jsonPath("$.summary.passed").value(3))
         .andExpect(jsonPath("$.summary.failed").value(7))
+        .andExpect(jsonPath("$.summary.skipped").value(1))
         .andExpect(jsonPath("$.summary.errors").value(7))
         .andExpect(jsonPath("$.summary.warnings").value(0))
         // Each failure says where and why, specifically enough to act on.
@@ -133,7 +137,7 @@ class EndToEndValidationTest {
         .andExpect(jsonPath("$.status").value("INVALID"))
         .andExpect(
             jsonPath("$.results[?(@.status == 'FAILED')].ruleId")
-                .value(contains("FAFSA-001", "FAFSA-002", "FAFSA-006")))
+                .value(contains("FAFSA-001", "FAFSA-002", "FAFSA-006", "FAFSA-010", "FAFSA-011")))
         .andExpect(jsonPath("$.results[0].violation.message").value("Date of birth is required."));
   }
 
@@ -151,6 +155,20 @@ class EndToEndValidationTest {
         .andExpect(jsonPath("$.results[2].status").value("SKIPPED"))
         .andExpect(jsonPath("$.results[6].status").value("PASSED"))
         .andExpect(jsonPath("$.results[7].status").value("PASSED"));
+  }
+
+  @Test
+  void omittingDependencyStatusDoesNotSkipTheCheckSilently() throws Exception {
+    // Dependent student's sample without dependencyStatus or parent income: FAFSA-003 cannot
+    // apply, but FAFSA-010 makes the gap visible instead of returning VALID.
+    validate(
+            Samples.read(Samples.VALID)
+                .replace("\"dependencyStatus\": \"dependent\",", "")
+                .replace(",\n    \"parentIncome\": 65000", ""))
+        .andExpect(jsonPath("$.status").value("INVALID"))
+        .andExpect(jsonPath("$.results[2].status").value("SKIPPED"))
+        .andExpect(jsonPath("$.results[9].ruleId").value("FAFSA-010"))
+        .andExpect(jsonPath("$.results[9].status").value("FAILED"));
   }
 
   @Test
