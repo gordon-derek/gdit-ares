@@ -1,0 +1,25 @@
+# Serve HTTPS directly, for deployments without a TLS-terminating proxy in front.
+# Usage: --spring.profiles.active=https with TLS_CERT_FILE and TLS_KEY_FILE pointing at PEM files
+# (certificate chain and private key). Only port 8443 listens; there is no plain-HTTP port to fall back
+# to, so a client can't accidentally send applicant data unencrypted.
+server:
+  port: 8443
+  http2:
+    enabled: true
+  ssl:
+    bundle: server
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        server:
+          # Certificate rotation without a restart: the files are re-read when they change.
+          reload-on-update: true
+          keystore:
+            certificate: ${TLS_CERT_FILE}
+            private-key: ${TLS_KEY_FILE}
+          options:
+            # TLS 1.0/1.1 are deprecated (RFC 8996); the JDK's default cipher suites for these
+            # protocols are all forward-secret AEAD suites.
+            enabled-protocols: TLSv1.3, TLSv1.2
