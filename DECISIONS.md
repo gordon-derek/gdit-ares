@@ -195,9 +195,10 @@ Found while testing the running service and left out on purpose; each is small t
 
 ## Time spent
 
-About **1 h 55 min** in all:
+About **1 hour** of my own time:
 
 - **Planning:** about 15 minutes writing PLAN.md with an AI assistant.
-- **Building:** about 1 h 40 min of active Claude Code session time over two evenings (Dec 2 and Dec 9), measured from the session's timestamps. This covers the scaffold, rules, API, tests, QA pass, transport security, CI and the accuracy fixes.
+- **Review and testing:** about 30 minutes reading PRs, checking results and testing the service.
+- **Directing:** the rest, in short prompts and decisions at checkpoints.
 
-My part of the building time was directing and reviewing: about 15 short prompts and decisions, plus reading each PR before it merged. Claude Code wrote the code, tests and first drafts of the docs (see "How this was built" above).
+Claude Code did the implementation in sessions on Dec 2 and Dec 9, mostly without me watching (see "How this was built" above).
