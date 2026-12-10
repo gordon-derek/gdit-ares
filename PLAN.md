@@ -123,6 +123,8 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 - [x] **9. (STRETCH) Batch endpoint:** `POST /api/v1/validate/batch` with a size limit. Tests: mixed results, index mapping, oversize rejected. Throughput note: rules are stateless, so it scales horizontally.
 - [x] **10. (STRETCH) Production touches:** structured logging, `ruleSetVersion` in every response, `application.yml` enable/severity overrides. Tests: disabled rule is absent, overridden severity changes overall status.
 - [x] **11. Docs:** README (build/run/test, curl examples), DECISIONS.md, honest time spent.
+- [x] **12. Transport security:** security headers (HSTS over HTTPS only, no-store, nosniff, CSP), forwarded headers trusted from internal proxies only, `https` profile (TLS 1.2/1.3, PEM, reload on rotation), 1 MB request body limit with 413. Tests: headers on 200/400/413, HSTS only when secure, limit by length and while reading.
+- [x] **13. CI hardening:** JaCoCo coverage floor in `verify`, coverage in the PR comment, packaged-jar smoke test, report artifacts, CodeQL, Dependabot.
 
 ## 3. Open decisions
 

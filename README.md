@@ -130,6 +130,7 @@ curl -s localhost:8080/api/v1/validate -H 'Content-Type: application/json' \
 ```
 
 - **400:** Malformed JSON, a field with the wrong JSON type (e.g. `"ssn": 123456789`), a date not in `YYYY-MM-DD` form, or an unknown enum value. Parsing stops at the first such problem, so `details` names one field at a time; here the bad `maritalStatus` would be reported once the date is fixed.
+- **413:** The body is over `fafsa.http.max-request-size` (1 MB by default; a full 1000-application batch is about 315 KB).
 - **415:** The body isn't sent as JSON.
 - **405:** The wrong HTTP method.
 
@@ -176,8 +177,36 @@ java -jar target/fafsa-edit-rules-0.1.0-SNAPSHOT.jar \
 | `fafsa.rules.overrides[<id>].enabled` | `true` | `false` stops the rule running; it's left out of results |
 | `fafsa.rules.overrides[<id>].severity` | the rule's own | `ERROR` or `WARNING` |
 | `fafsa.batch.max-size` | `1000` | Most applications accepted per batch call |
+| `fafsa.http.max-request-size` | `1MB` | Largest request body; bigger ones get 413 |
 
 An override that names a rule id that doesn't exist stops startup. Run with `--spring.profiles.active=prod` for JSON log lines.
+
+## HTTPS
+
+In a deployment, TLS normally ends at a load balancer or ingress. The service trusts that proxy's `X-Forwarded-Proto` only from private-network addresses, and sends HSTS when the original request was HTTPS. Every response is also marked `no-store` and `nosniff`.
+
+To serve HTTPS directly, use the `https` profile with PEM files. It uses TLS 1.2/1.3 only, on port 8443, with no plain-HTTP port. For a local try-out with a self-signed certificate:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" -keyout key.pem -out cert.pem
+TLS_CERT_FILE=file:cert.pem TLS_KEY_FILE=file:key.pem \
+  java -jar target/fafsa-edit-rules-0.1.0-SNAPSHOT.jar --spring.profiles.active=https
+curl --cacert cert.pem https://localhost:8443/health
+```
+
+## Continuous integration
+
+Every pull request and push to `main` gets:
+- `./mvnw verify`, which runs the following and fails the build if any of them fail:
+  - lint (compiler warnings are errors);
+  - the tests;
+  - a coverage floor of 90% of lines and 85% of branches;
+  - a formatting check.
+- A smoke test of the packaged jar over real HTTP.
+- One PR comment, updated on each run, with test results and coverage by package. The full HTML reports are attached to the run as artifacts.
+
+CodeQL security scanning runs on PRs and weekly. Dependabot proposes dependency and Actions updates weekly.
 
 ## Adding a rule
 
@@ -195,5 +224,5 @@ src/main/java/com/example/fafsa/
   engine/    EditRule contract, RuleEngine, result model, RuleSettings
   rules/     one class per edit rule
   model/     the application request (records)
-  config/    rule configuration, Jackson strictness, Clock
+  config/    rule and HTTP configuration, Jackson strictness, Clock
 ```
