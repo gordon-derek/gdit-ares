@@ -8,12 +8,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR or branch cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: write # post the test summary comment
+      pull-requests: write # post the test and coverage summary comment
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,15 +27,39 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      # verify = compile (-Werror lint) + tests + spotless format check
-      - run: ./mvnw -B -ntp verify
 
-      # Render the Surefire XML reports as Markdown. Runs even when the build fails.
-      - name: Test summary
+      # verify = compile (-Werror lint) + tests + coverage floor (JaCoCo) + format check (Spotless)
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
+
+      # Start the packaged jar the way it runs in production and exercise it over real HTTP.
+      - name: Smoke test packaged jar
+        run: |
+          java -jar target/fafsa-edit-rules-*.jar --server.port=8080 > app.log 2>&1 &
+          for i in $(seq 60); do curl -sf localhost:8080/health > /dev/null && break; sleep 1; done
+          curl -sf localhost:8080/health | grep -q '"status":"UP"'
+          valid=$(curl -sf localhost:8080/api/v1/validate -H 'Content-Type: application/json' \
+            -d @src/test/resources/samples/valid-application.json)
+          echo "$valid" | grep -q '"status":"VALID"'
+          invalid=$(curl -sf localhost:8080/api/v1/validate -H 'Content-Type: application/json' \
+            -d @src/test/resources/samples/invalid-application.json)
+          echo "$invalid" | grep -q '"failed":7'
+          code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/validate \
+            -H 'Content-Type: application/json' -d '{')
+          test "$code" = 400
+          echo "Smoke test passed"
+
+      - name: Show app log on failure
+        if: failure()
+        run: cat app.log || true
+
+      # Tests and coverage as Markdown, for the job page and the PR comment. Runs even when the
+      # build fails, so a red run still says what broke.
+      - name: Test and coverage summary
         if: always()
         run: |
           python3 - <<'PY' | tee summary.md >> "$GITHUB_STEP_SUMMARY"
-          import glob, xml.etree.ElementTree as ET
+          import csv, glob, os, xml.etree.ElementTree as ET
           print("<!-- ci-test-summary -->\n### Test summary")
           files = sorted(glob.glob("target/surefire-reports/TEST-*.xml"))
           if not files:
@@ -56,14 +86,31 @@ jobs:
           ok = tot["tests"] - bad - tot["skipped"]
           print(f"**{'❌ failing' if bad else '✅ passing'}**: {ok} passed, {bad} failed, "
                 f"{tot['skipped']} skipped of {tot['tests']} tests in {secs:.1f}s\n")
-          print("| Class | Passed | Failed | Skipped | Time |\n|---|---:|---:|---:|---:|")
-          print("\n".join(rows))
           if fails:
-              print("\n**Failures**\n" + "\n".join(fails))
+              print("**Failures**\n" + "\n".join(fails) + "\n")
+          print("<details><summary>Tests by class</summary>\n")
+          print("| Class | Passed | Failed | Skipped | Time |\n|---|---:|---:|---:|---:|")
+          print("\n".join(rows) + "\n\n</details>\n")
+
+          report = "target/site/jacoco/jacoco.csv"
+          print("### Coverage")
+          if not os.path.exists(report):
+              raise SystemExit(print("No coverage report: tests did not finish."))
+          classes = list(csv.DictReader(open(report)))
+          def pct(rows, counter):
+              m = sum(int(r[counter + "_MISSED"]) for r in rows)
+              c = sum(int(r[counter + "_COVERED"]) for r in rows)
+              return f"{100 * c / (m + c):.1f}%" if m + c else "n/a"
+          print(f"**Lines {pct(classes, 'LINE')}**, branches {pct(classes, 'BRANCH')} "
+                "(floor: 90% lines, 85% branches; `./mvnw verify` fails below it)\n")
+          print("| Package | Lines | Branches |\n|---|---:|---:|")
+          for pkg in sorted({r["PACKAGE"] for r in classes}):
+              in_pkg = [r for r in classes if r["PACKAGE"] == pkg]
+              print(f"| `{pkg}` | {pct(in_pkg, 'LINE')} | {pct(in_pkg, 'BRANCH')} |")
           PY
 
       # One comment per PR, edited in place on each run (found by the marker line).
-      - name: Comment test summary on PR
+      - name: Comment summary on PR
         if: always() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,3 +123,15 @@ jobs:
           else
             gh pr comment "$PR" --body-file summary.md
           fi
+
+      # Full HTML reports for digging into a failure or a coverage gap.
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            target/surefire-reports/
+            target/site/jacoco/
+          retention-days: 14
+          if-no-files-found: ignore
