@@ -195,10 +195,11 @@ Found while testing the running service and left out on purpose; each is small t
 
 ## Time spent
 
-About **1 hour** of my own time:
+About **1 hour** of my own time for the core submission, and **2 to 2.5 hours** in total once I kept going:
 
 - **Planning:** about 15 minutes writing PLAN.md with an AI assistant.
 - **Review and testing:** about 30 minutes reading PRs, checking results and testing the service.
-- **Directing:** the rest, in short prompts and decisions at checkpoints.
+- **Directing:** the rest of the first hour, in short prompts and decisions at checkpoints.
+- **Going further:** another 1 to 1.5 hours on the Bruno collection and deeper testing of the running service.
 
 Claude Code did the implementation in sessions on Dec 2 and Dec 9, mostly without me watching (see "How this was built" above).
