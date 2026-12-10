@@ -1,0 +1,25 @@
+meta {
+  name: Wrong method
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/validate
+  body: none
+  auth: none
+}
+
+tests {
+  const body = res.getBody();
+
+  test("405 METHOD_NOT_ALLOWED", function () {
+    expect(res.getStatus()).to.equal(405);
+    expect(body.code).to.equal("METHOD_NOT_ALLOWED");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}

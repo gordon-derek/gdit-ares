@@ -1,0 +1,33 @@
+meta {
+  name: Wrong content type
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: text
+  auth: none
+}
+
+headers {
+  Content-Type: text/plain
+}
+
+body:text {
+  studentInfo=Jane
+}
+
+tests {
+  const body = res.getBody();
+
+  test("415 UNSUPPORTED_MEDIA_TYPE", function () {
+    expect(res.getStatus()).to.equal(415);
+    expect(body.code).to.equal("UNSUPPORTED_MEDIA_TYPE");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}

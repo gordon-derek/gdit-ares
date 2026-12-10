@@ -1,0 +1,39 @@
+meta {
+  name: Over 1000 items
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate/batch
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "applications": [
+      "replaced by the pre-request script"
+    ]
+  }
+}
+
+script:pre-request {
+  // 1001 copies of a small application; the limit is fafsa.batch.max-size (1000).
+  const app = { dependencyStatus: "independent", maritalStatus: "single" };
+  req.setBody(JSON.stringify({ applications: Array(1001).fill(app) }));
+}
+
+tests {
+  const body = res.getBody();
+
+  test("400 BATCH_TOO_LARGE", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(body.code).to.equal("BATCH_TOO_LARGE");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}

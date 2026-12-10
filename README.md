@@ -145,6 +145,12 @@ curl -s localhost:8080/metrics/fafsa.validations    # count by overall status
 curl -s localhost:8080/metrics/fafsa.rule.results   # count by rule and status
 ```
 
+### Bruno collection
+
+[bruno/](bruno/) has a [Bruno](https://www.usebruno.com/) collection covering every endpoint: the two samples, a warnings-only application, missing statuses, each error code (400, 404, 405, 413, 415), batch limits and the metrics. Every request has tests, and collection-level tests check the security headers and `X-Request-Id` on every response.
+
+Start the service, open the `bruno` folder in Bruno, choose the **Local** environment and run the collection. Run it top to bottom: the metrics requests expect validations to have run first.
+
 ## The rules
 
 | Id | Severity | Checks | Applies when |
@@ -228,4 +234,5 @@ src/main/java/com/example/fafsa/
   rules/     one class per edit rule
   model/     the application request (records)
   config/    rule and HTTP configuration, Jackson strictness, Clock
+  support/   small helpers shared across packages (Echo)
 ```

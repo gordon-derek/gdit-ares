@@ -1,0 +1,81 @@
+meta {
+  name: Batch of two
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate/batch
+  body: json
+  auth: none
+}
+
+headers {
+  X-Request-Id: bruno-batch-001
+}
+
+body:json {
+  {
+    "applications": [
+      {
+        "studentInfo": {
+          "firstName": "Jane",
+          "lastName": "Smith",
+          "ssn": "123456789",
+          "dateOfBirth": "2003-05-15"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "single",
+        "household": {
+          "numberInHousehold": 4,
+          "numberInCollege": 1
+        },
+        "income": {
+          "studentIncome": 5000,
+          "parentIncome": 65000
+        },
+        "stateOfResidence": "CA"
+      },
+      {
+        "studentInfo": {
+          "firstName": "John",
+          "lastName": "Doe",
+          "ssn": "invalid",
+          "dateOfBirth": "2015-01-01"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "married",
+        "household": {
+          "numberInHousehold": 2,
+          "numberInCollege": 5
+        },
+        "income": {
+          "studentIncome": -1000
+        },
+        "stateOfResidence": "XX"
+      }
+    ]
+  }
+}
+
+tests {
+  const body = res.getBody();
+
+  test("200 with one item per application, in order", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(body.items.map(i => i.index)).to.deep.equal([0, 1]);
+    expect(body.items[0].result.status).to.equal("VALID");
+    expect(body.items[1].result.status).to.equal("INVALID");
+  });
+
+  test("statusCounts summarise the batch", function () {
+    expect(body.statusCounts.VALID).to.equal(1);
+    expect(body.statusCounts.INVALID).to.equal(1);
+  });
+
+  test("each item's request id traces back to the batch", function () {
+    expect(body.requestId).to.equal("bruno-batch-001");
+    expect(body.items[0].result.requestId).to.equal("bruno-batch-001-0");
+    expect(body.items[1].result.requestId).to.equal("bruno-batch-001-1");
+  });
+}

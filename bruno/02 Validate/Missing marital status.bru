@@ -1,0 +1,44 @@
+meta {
+  name: Missing marital status
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "studentInfo": {
+      "firstName": "Jane",
+      "lastName": "Smith",
+      "ssn": "123456789",
+      "dateOfBirth": "2003-05-15"
+    },
+    "dependencyStatus": "dependent",
+    "household": {
+      "numberInHousehold": 4,
+      "numberInCollege": 1
+    },
+    "income": {
+      "studentIncome": 5000,
+      "parentIncome": 65000
+    },
+    "stateOfResidence": "CA"
+  }
+}
+
+tests {
+  const body = res.getBody();
+  const byId = Object.fromEntries(body.results.map(r => [r.ruleId, r]));
+
+  test("FAFSA-011 flags the missing marital status", function () {
+    expect(body.status).to.equal("INVALID");
+    expect(byId["FAFSA-007"].status).to.equal("SKIPPED");
+    expect(byId["FAFSA-011"].status).to.equal("FAILED");
+    expect(byId["FAFSA-011"].violation.field).to.equal("maritalStatus");
+  });
+}

@@ -1,0 +1,43 @@
+meta {
+  name: Both incomes negative
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "studentInfo": {
+      "firstName": "Jane",
+      "lastName": "Smith",
+      "ssn": "123456789",
+      "dateOfBirth": "2003-05-15"
+    },
+    "dependencyStatus": "dependent",
+    "maritalStatus": "single",
+    "household": {
+      "numberInHousehold": 4,
+      "numberInCollege": 1
+    },
+    "income": {
+      "studentIncome": -1,
+      "parentIncome": -2
+    },
+    "stateOfResidence": "CA"
+  }
+}
+
+tests {
+  const fafsa004 = res.getBody().results.find(r => r.ruleId === "FAFSA-004");
+
+  test("one violation naming the enclosing object", function () {
+    expect(fafsa004.status).to.equal("FAILED");
+    expect(fafsa004.violation.field).to.equal("income");
+    expect(fafsa004.violation.message).to.equal("Student income and parent income cannot be negative.");
+  });
+}

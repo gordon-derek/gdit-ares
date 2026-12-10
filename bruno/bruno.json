@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "FAFSA Edit Rules",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}
