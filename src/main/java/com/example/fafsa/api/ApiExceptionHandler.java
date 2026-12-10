@@ -36,6 +36,17 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(HttpMessageNotReadableException.class)
   ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException e, HttpServletRequest req) {
+    for (Throwable t = e; t != null; t = t.getCause()) {
+      if (t instanceof RequestTooLargeException tooLarge) {
+        // A body without Content-Length that ran past the limit while being read.
+        return error(
+            HttpStatus.CONTENT_TOO_LARGE,
+            RequestSizeLimitFilter.CODE,
+            RequestSizeLimitFilter.message(tooLarge.limitBytes()),
+            List.of(),
+            req);
+      }
+    }
     List<String> details =
         e.getCause() instanceof JacksonException cause ? List.of(describe(cause)) : List.of();
     String message =

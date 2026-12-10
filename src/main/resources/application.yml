@@ -19,7 +19,17 @@ management:
       exposure:
         include: health, metrics
 
+# TLS normally ends at a proxy or load balancer in front of the service. "native" makes Tomcat honor its
+# X-Forwarded-Proto/-For headers, but only from internal (private-network) addresses, so a client on the
+# internet can't claim it used HTTPS. That is what lets the service send HSTS behind the proxy.
+# To serve HTTPS directly instead, use the "https" profile (application-https.yml).
+server:
+  forward-headers-strategy: native
+
 fafsa:
+  http:
+    # Largest request body accepted (413 above it). A full batch of 1000 applications is about 400 KB.
+    max-request-size: 1MB
   batch:
     # Upper bound on applications per /validate/batch call; bigger files should be split by the caller.
     max-size: 1000
