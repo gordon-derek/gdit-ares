@@ -59,8 +59,9 @@ record ValidationResult(String requestId, String ruleSetVersion,
 record Summary(int passed, int failed, int skipped, int errors, int warnings) {}
 
 record BatchRequest(List<ApplicationData> applications) {}
-record BatchItem(int index, ValidationResult result) {}
-record BatchResponse(List<BatchItem> items) {}
+record BatchResponse(String requestId, Map<OverallStatus, Long> statusCounts, List<Item> items) {
+    record Item(int index, ValidationResult result) {}
+}
 
 record ApiError(String requestId, String code, String message, List<String> details) {}
 ```
@@ -72,7 +73,7 @@ Overall status:
 
 Results are returned for every rule in stable id order, including `PASSED` and `SKIPPED`.
 
-### 1.4 The rules (7 required + 2 warnings)
+### 1.4 The rules (7 required, 2 warnings, 2 status checks)
 
 | Id | Rule | Severity | Applies when | Field | Fails when |
 |---|---|---|---|---|---|
@@ -80,7 +81,7 @@ Results are returned for every rule in stable id order, including `PASSED` and `
 | FAFSA-002 | SSN format | ERROR | always | `studentInfo.ssn` | missing or not exactly 9 digits |
 | FAFSA-003 | Parent income required | ERROR | dependent | `income.parentIncome` | missing |
 | FAFSA-004 | Income non-negative | ERROR | always | `income.studentIncome`, `income.parentIncome`, or `income` if both | either present value < 0 (null values pass here) |
-| FAFSA-005 | College <= household | ERROR | both counts present | `household.*` | `numberInCollege` > `numberInHousehold` |
+| FAFSA-005 | College <= household | ERROR | both counts present | `household.numberInCollege` | `numberInCollege` > `numberInHousehold` |
 | FAFSA-006 | State code | ERROR | always | `stateOfResidence` | missing or not in 50 states + DC |
 | FAFSA-007 | Spouse info required | ERROR | married | `spouseInfo` | missing, or name or SSN blank |
 | FAFSA-008 | Spouse SSN format | WARNING | married and spouse SSN present | `spouseInfo.ssn` | not exactly 9 digits |
@@ -88,7 +89,7 @@ Results are returned for every rule in stable id order, including `PASSED` and `
 | FAFSA-010 | Dependency status required | ERROR | always | `dependencyStatus` | missing |
 | FAFSA-011 | Marital status required | ERROR | always | `maritalStatus` | missing |
 
-The 7 required rules are ERROR: each one blocks processing. The two WARNING rules flag likely data-entry mistakes that a person should review but that shouldn't block the application. 009 uses the "Age must be between 14 and 120" example from the assignment's background. 008 extends the spec's SSN format rule to the spouse. With these two rules, `VALID_WITH_WARNINGS` can happen with real data, not just fake rules in tests.
+The 7 required rules are ERROR: each one blocks processing. The two WARNING rules flag likely data-entry mistakes that a person should review but that shouldn't block the application. 009 uses the "Age must be between 14 and 120" example from the assignment's background. 008 extends the spec's SSN format rule to the spouse. With these two rules, `VALID_WITH_WARNINGS` can happen with real data, not just fake rules in tests. 010 and 011 (added in step 14) are ERROR: without the statuses, 003 and 007 would be skipped with nothing reporting it.
 
 Each rule has exactly one severity, so the upper age bound is its own rule rather than a branch inside 001. The guards keep rules from reporting the same problem twice: a married applicant with no spouse SSN fails 007 and 008 is SKIPPED, and a missing or future DOB fails 001 and 009 is SKIPPED. The sample invalid application still gives exactly 7 failures, since 008 is skipped and 009 passes.
 
@@ -107,7 +108,8 @@ com.example.fafsa
   engine/    EditRule, RuleEngine, results, Severity, statuses
   service/   ValidationService (wraps the engine; logging and metrics)
   rules/     one @Component per rule, SsnFormat helper
-  config/    ClockConfig, JacksonConfig, RuleProperties + ConfigRuleSettings (enable/severity overrides)
+  config/    ClockConfig (time zone), JacksonConfig, RuleProperties + ConfigRuleSettings (enable/severity overrides), HttpProperties
+  support/   Echo (safe quoting of values in messages)
 ```
 
 ## 2. Commits
@@ -148,6 +150,8 @@ Tiers: **MVP** = commits 1-8 plus docs (11). **STRETCH** = 9 and 10, plus the "n
 | Structured logging and metrics | one SLF4J line per request (request id, overall status, failed rule ids), in the service layer, never in rules | Rules stay free of logging. The service wraps the engine and sees the full per-rule results. | Logstash/JSON encoder plus MDC, Micrometer counters tagged by rule id and status, a latency timer |
 | Edge-case tests | table-driven `@ParameterizedTest` for each rule, a shared `ApplicationFixtures.valid()` builder with `with...` mutators | A rule contract test over every injected `EditRule`: unique id, non-blank description, never throws on a completely empty `ApplicationData`. New rules get this coverage automatically. | Add rows for leap-day DOB, whitespace, unicode digits, huge counts; property-based tests (jqwik) generating random null combinations |
 | `Summary` counts | not built | `Summary.from(List<RuleResult>)` can be added without touching the engine. `results` stays the single source of truth. | Add the record, populate it in the service |
+
+**As built:** the stretch steps (9 and 10) delivered most of the "next two hours" column: the batch endpoint with size limit and index mapping, `application.yml` overrides, the request-id filter with MDC, JSON logs, Micrometer counters and timer, and `Summary`. Still open: parallel batch execution, NDJSON streaming, deriving `ruleSetVersion` from a config hash (it's a configured label), a `ConfigDrivenRule`, and property-based tests.
 
 Contract test and fixtures builder are MVP items (commit 3; the fixtures builder moved up from commit 4 so the rule slices can share it), not stretch: they are cheap and they protect every later rule.
 

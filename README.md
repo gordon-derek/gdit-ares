@@ -12,7 +12,7 @@ JDK 21. Nothing else: the Maven wrapper downloads Maven itself. On Windows use `
 ## Build, test, run
 
 ```sh
-./mvnw verify            # compile (warnings are errors), run all tests, check formatting
+./mvnw verify            # compile (warnings are errors), run all tests, check coverage and formatting
 ./mvnw spring-boot:run   # start on http://localhost:8080
 ```
 
@@ -134,13 +134,15 @@ curl -s localhost:8080/api/v1/validate -H 'Content-Type: application/json' \
 - **413:** The body is over `fafsa.http.max-request-size` (1 MB by default; a full 1000-application batch is about 315 KB).
 - **415:** The body isn't sent as JSON.
 - **405:** The wrong HTTP method.
+- **404:** An unknown path.
+- **Batch only, 400:** `INVALID_BATCH` for a missing, empty or null-containing `applications` array, and `BATCH_TOO_LARGE` over the size limit.
 
 Content problems (bad SSN, negative income, missing sections) are never errors; they're rule failures in a 200.
 
 ### Health and metrics
 
 ```sh
-curl -s localhost:8080/health                       # {"status":"UP"}
+curl -s localhost:8080/health                       # "status":"UP"
 curl -s localhost:8080/metrics/fafsa.validations    # count by overall status
 curl -s localhost:8080/metrics/fafsa.rule.results   # count by rule and status
 ```
@@ -187,6 +189,7 @@ java -jar target/fafsa-edit-rules-0.1.0-SNAPSHOT.jar \
 | `fafsa.rules.overrides[<id>].severity` | the rule's own | `ERROR` or `WARNING` |
 | `fafsa.batch.max-size` | `1000` | Most applications accepted per batch call |
 | `fafsa.http.max-request-size` | `1MB` | Largest request body; bigger ones get 413 |
+| `fafsa.time-zone` | `America/New_York` | Time zone for "today" when computing a student's age |
 
 An override that names a rule id that doesn't exist stops startup. Run with `--spring.profiles.active=prod` for JSON log lines.
 
@@ -215,7 +218,7 @@ Every pull request and push to `main` gets:
 - A smoke test of the packaged jar over real HTTP.
 - One PR comment, updated on each run, with test results and coverage by package. The full HTML reports are attached to the run as artifacts.
 
-CodeQL security scanning runs on PRs and weekly. Dependabot proposes dependency and Actions updates weekly.
+CodeQL security scanning runs on PRs, on pushes to `main` and weekly. Dependabot proposes dependency and Actions updates weekly.
 
 ## Adding a rule
 
