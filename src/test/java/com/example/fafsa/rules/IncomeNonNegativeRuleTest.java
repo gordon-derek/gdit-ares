@@ -47,8 +47,7 @@ class IncomeNonNegativeRuleTest {
       value = {
         "-1000|5000|income.studentIncome|Student income cannot be negative.",
         "5000|-0.01|income.parentIncome|Parent income cannot be negative.",
-        "-1|-2|income.studentIncome, income.parentIncome|"
-            + "Student income and parent income cannot be negative."
+        "-1|-2|income|" + "Student income and parent income cannot be negative."
       })
   void negativeAmountsFail(String student, String parent, String field, String message) {
     Violation violation =
