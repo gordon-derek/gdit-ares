@@ -4,6 +4,7 @@ import com.example.fafsa.engine.EditRule;
 import com.example.fafsa.engine.Severity;
 import com.example.fafsa.engine.Violation;
 import com.example.fafsa.model.ApplicationData;
+import com.example.fafsa.support.Echo;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
