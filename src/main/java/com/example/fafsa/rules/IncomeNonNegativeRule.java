@@ -42,9 +42,8 @@ public class IncomeNonNegativeRule implements EditRule {
     boolean parent = isNegative(income.parentIncome());
     if (student && parent) {
       return Optional.of(
-          violation(
-              STUDENT_FIELD + ", " + PARENT_FIELD,
-              "Student income and parent income cannot be negative."));
+          // One violation, so the path is the enclosing object rather than a list of paths.
+          violation("income", "Student income and parent income cannot be negative."));
     }
     if (student) {
       return Optional.of(violation(STUDENT_FIELD, "Student income cannot be negative."));
