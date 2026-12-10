@@ -1,0 +1,69 @@
+meta {
+  name: Valid application
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+headers {
+  X-Request-Id: bruno-valid-001
+}
+
+body:json {
+  {
+    "studentInfo": {
+      "firstName": "Jane",
+      "lastName": "Smith",
+      "ssn": "123456789",
+      "dateOfBirth": "2003-05-15"
+    },
+    "dependencyStatus": "dependent",
+    "maritalStatus": "single",
+    "household": {
+      "numberInHousehold": 4,
+      "numberInCollege": 1
+    },
+    "income": {
+      "studentIncome": 5000,
+      "parentIncome": 65000
+    },
+    "stateOfResidence": "CA"
+  }
+}
+
+tests {
+  const body = res.getBody();
+
+  test("200 and VALID", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(body.status).to.equal("VALID");
+  });
+
+  test("all 11 rules reported, in id order", function () {
+    expect(body.results.map(r => r.ruleId)).to.deep.equal(["FAFSA-001", "FAFSA-002", "FAFSA-003", "FAFSA-004", "FAFSA-005", "FAFSA-006", "FAFSA-007", "FAFSA-008", "FAFSA-009", "FAFSA-010", "FAFSA-011"]);
+  });
+
+  test("single student: spouse rules are SKIPPED, not PASSED", function () {
+    expect(body.summary).to.deep.equal({ passed: 9, failed: 0, skipped: 2, errors: 0, warnings: 0 });
+    expect(body.results[6].status).to.equal("SKIPPED");
+    expect(body.results[7].status).to.equal("SKIPPED");
+  });
+
+  test("our X-Request-Id is echoed in header and body", function () {
+    expect(res.getHeader("x-request-id")).to.equal("bruno-valid-001");
+    expect(body.requestId).to.equal("bruno-valid-001");
+  });
+
+  test("rule set version is reported", function () {
+    expect(body.ruleSetVersion).to.equal("2027-28.1");
+  });
+}
+
+docs {
+  The assignment's valid sample (`src/test/resources/samples/valid-application.json`).
+}

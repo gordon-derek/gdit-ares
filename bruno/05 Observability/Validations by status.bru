@@ -1,0 +1,25 @@
+meta {
+  name: Validations by status
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/metrics/fafsa.validations
+  body: none
+  auth: none
+}
+
+tests {
+  const body = res.getBody();
+
+  test("counter has recorded validations", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(body.measurements[0].value).to.be.above(0);
+    expect(body.availableTags.map(t => t.tag)).to.include("status");
+  });
+}
+
+docs {
+  Narrow with `?tag=status:INVALID`.
+}

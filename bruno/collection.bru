@@ -1,0 +1,23 @@
+tests {
+  // Checked on every response, including errors: see SecurityHeadersFilter and RequestIdFilter.
+  test("security headers are set", function () {
+    expect(res.getHeader("x-content-type-options")).to.equal("nosniff");
+    expect(res.getHeader("cache-control")).to.equal("no-store");
+    expect(res.getHeader("content-security-policy")).to.contain("default-src 'none'");
+    expect(res.getHeader("referrer-policy")).to.equal("no-referrer");
+  });
+
+  test("a request id is returned", function () {
+    expect(res.getHeader("x-request-id")).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  # FAFSA Edit Rules
+
+  Start the service (`./mvnw spring-boot:run`), pick the **Local** environment, and run the
+  collection. Every request has tests; a full run should be all green.
+
+  Folders run in order: Health, Validate, Errors, Batch, Observability (the metrics requests
+  expect validations to have run already).
+}

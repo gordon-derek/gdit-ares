@@ -1,0 +1,56 @@
+meta {
+  name: Null item
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate/batch
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "applications": [
+      {
+        "studentInfo": {
+          "firstName": "Jane",
+          "lastName": "Smith",
+          "ssn": "123456789",
+          "dateOfBirth": "2003-05-15"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "single",
+        "household": {
+          "numberInHousehold": 4,
+          "numberInCollege": 1
+        },
+        "income": {
+          "studentIncome": 5000,
+          "parentIncome": 65000
+        },
+        "stateOfResidence": "CA"
+      },
+      null
+    ]
+  }
+}
+
+tests {
+  const body = res.getBody();
+
+  test("400 INVALID_BATCH", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(body.code).to.equal("INVALID_BATCH");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("details point at the null item", function () {
+    expect(body.details.join(" ")).to.contain("applications[1]");
+  });
+}

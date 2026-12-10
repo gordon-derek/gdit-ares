@@ -1,0 +1,47 @@
+meta {
+  name: Missing dependency status
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "studentInfo": {
+      "firstName": "Jane",
+      "lastName": "Smith",
+      "ssn": "123456789",
+      "dateOfBirth": "2003-05-15"
+    },
+    "maritalStatus": "single",
+    "household": {
+      "numberInHousehold": 4,
+      "numberInCollege": 1
+    },
+    "income": {
+      "studentIncome": 5000
+    },
+    "stateOfResidence": "CA"
+  }
+}
+
+tests {
+  const body = res.getBody();
+  const byId = Object.fromEntries(body.results.map(r => [r.ruleId, r]));
+
+  test("leaving out dependencyStatus does not dodge the parent-income check", function () {
+    expect(body.status).to.equal("INVALID");
+    expect(byId["FAFSA-003"].status).to.equal("SKIPPED");
+    expect(byId["FAFSA-010"].status).to.equal("FAILED");
+    expect(byId["FAFSA-010"].violation.field).to.equal("dependencyStatus");
+  });
+}
+
+docs {
+  No `dependencyStatus` and no parent income. FAFSA-003 can't decide, so it is SKIPPED; FAFSA-010 flags the missing status.
+}

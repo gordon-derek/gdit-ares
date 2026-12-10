@@ -1,0 +1,25 @@
+meta {
+  name: Unknown endpoint
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/v1/nope
+  body: none
+  auth: none
+}
+
+tests {
+  const body = res.getBody();
+
+  test("404 NOT_FOUND", function () {
+    expect(res.getStatus()).to.equal(404);
+    expect(body.code).to.equal("NOT_FOUND");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}

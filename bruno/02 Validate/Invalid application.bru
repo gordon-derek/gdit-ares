@@ -1,0 +1,80 @@
+meta {
+  name: Invalid application
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+headers {
+  X-Request-Id: has spaces; not safe
+}
+
+body:json {
+  {
+    "studentInfo": {
+      "firstName": "John",
+      "lastName": "Doe",
+      "ssn": "invalid",
+      "dateOfBirth": "2015-01-01"
+    },
+    "dependencyStatus": "dependent",
+    "maritalStatus": "married",
+    "household": {
+      "numberInHousehold": 2,
+      "numberInCollege": 5
+    },
+    "income": {
+      "studentIncome": -1000
+    },
+    "stateOfResidence": "XX"
+  }
+}
+
+tests {
+  const body = res.getBody();
+  const byId = Object.fromEntries(body.results.map(r => [r.ruleId, r]));
+
+  test("still 200: failed rules are a result, not an HTTP error", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(body.status).to.equal("INVALID");
+  });
+
+  test("all 7 required rules fail", function () {
+    expect(body.summary).to.deep.equal({ passed: 3, failed: 7, skipped: 1, errors: 7, warnings: 0 });
+    for (let i = 1; i <= 7; i++) {
+      expect(byId["FAFSA-00" + i].status, "FAFSA-00" + i).to.equal("FAILED");
+    }
+  });
+
+  test("each failure names the field and how to fix it", function () {
+    body.results.filter(r => r.status === "FAILED").forEach(r => {
+      expect(r.violation.field, r.ruleId).to.not.be.empty;
+      expect(r.violation.message, r.ruleId).to.not.be.empty;
+      expect(r.violation.howToFix, r.ruleId).to.not.be.empty;
+    });
+  });
+
+  test("messages carry the offending values", function () {
+    expect(byId["FAFSA-001"].violation.message).to.equal("Student is 11 years old; the minimum age is 14.");
+    expect(byId["FAFSA-005"].violation.message).to.equal("Number in college (5) exceeds number in household (2).");
+    expect(byId["FAFSA-006"].violation.message).to.equal("'XX' is not a valid US state code.");
+  });
+
+  test("married with no spouse info: FAFSA-007 fails, FAFSA-008 is SKIPPED", function () {
+    expect(byId["FAFSA-007"].violation.field).to.equal("spouseInfo");
+    expect(byId["FAFSA-008"].status).to.equal("SKIPPED");
+  });
+
+  test("a non-safe request id is replaced, a fresh one is generated", function () {
+    expect(body.requestId).to.match(/^[0-9a-f-]{36}$/);
+  });
+}
+
+docs {
+  The assignment's invalid sample. Also sends an unsafe `X-Request-Id`, which the service replaces with a UUID.
+}

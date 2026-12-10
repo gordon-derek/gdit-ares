@@ -1,0 +1,19 @@
+meta {
+  name: Validation duration
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/metrics/fafsa.validation.duration
+  body: none
+  auth: none
+}
+
+tests {
+  test("timer has samples", function () {
+    expect(res.getStatus()).to.equal(200);
+    const count = res.getBody().measurements.find(m => m.statistic === "COUNT");
+    expect(count.value).to.be.above(0);
+  });
+}

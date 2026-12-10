@@ -1,0 +1,65 @@
+meta {
+  name: Warnings only
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "studentInfo": {
+      "firstName": "Jane",
+      "lastName": "Smith",
+      "ssn": "123456789",
+      "dateOfBirth": "1900-01-01"
+    },
+    "dependencyStatus": "dependent",
+    "maritalStatus": "married",
+    "household": {
+      "numberInHousehold": 4,
+      "numberInCollege": 1
+    },
+    "income": {
+      "studentIncome": 5000,
+      "parentIncome": 65000
+    },
+    "stateOfResidence": "CA",
+    "spouseInfo": {
+      "firstName": "Sam",
+      "lastName": "Smith",
+      "ssn": "123-45-6789"
+    }
+  }
+}
+
+tests {
+  const body = res.getBody();
+  const byId = Object.fromEntries(body.results.map(r => [r.ruleId, r]));
+
+  test("only WARNING rules fail: VALID_WITH_WARNINGS", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(body.status).to.equal("VALID_WITH_WARNINGS");
+    expect(body.summary.errors).to.equal(0);
+    expect(body.summary.warnings).to.equal(2);
+  });
+
+  test("dashed spouse SSN is FAFSA-008 (WARNING)", function () {
+    expect(byId["FAFSA-008"].severity).to.equal("WARNING");
+    expect(byId["FAFSA-008"].status).to.equal("FAILED");
+    expect(byId["FAFSA-008"].violation.field).to.equal("spouseInfo.ssn");
+  });
+
+  test("age over 120 is FAFSA-009 (WARNING), FAFSA-001 still passes", function () {
+    expect(byId["FAFSA-009"].status).to.equal("FAILED");
+    expect(byId["FAFSA-001"].status).to.equal("PASSED");
+  });
+}
+
+docs {
+  Married with a dashed spouse SSN and a 1900 birth date: two WARNING failures, no ERRORs.
+}

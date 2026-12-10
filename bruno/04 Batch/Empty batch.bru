@@ -1,0 +1,31 @@
+meta {
+  name: Empty batch
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate/batch
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "applications": []
+  }
+}
+
+tests {
+  const body = res.getBody();
+
+  test("400 INVALID_BATCH", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(body.code).to.equal("INVALID_BATCH");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}

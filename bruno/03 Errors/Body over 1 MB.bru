@@ -1,0 +1,40 @@
+meta {
+  name: Body over 1 MB
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validate
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "placeholder": "replaced by the pre-request script"
+  }
+}
+
+script:pre-request {
+  // Build a ~1.1 MB body; the limit is fafsa.http.max-request-size (1MB).
+  req.setBody(JSON.stringify({ padding: "x".repeat(1100 * 1024) }));
+}
+
+tests {
+  const body = res.getBody();
+
+  test("413 PAYLOAD_TOO_LARGE", function () {
+    expect(res.getStatus()).to.equal(413);
+    expect(body.code).to.equal("PAYLOAD_TOO_LARGE");
+    expect(body.message).to.not.be.empty;
+  });
+
+  test("error body carries the request id", function () {
+    expect(body.requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}
+
+docs {
+  Rejected before parsing. The 413 still carries the security headers (collection tests).
+}
